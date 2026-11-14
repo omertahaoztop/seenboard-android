@@ -2,7 +2,9 @@ package tr.omertahaoztop.focusdeck.ui.actions
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -23,7 +25,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -90,7 +95,10 @@ class DragState {
         return target
     }
 
-    fun cancel() {
+    /** Only the row that started the drag may end it; other rows leaving composition must not. */
+    fun cancel(boxId: String, itemId: String) {
+        val drag = active ?: return
+        if (drag.boxId != boxId || drag.item.id != itemId) return
         active = null
         hoverBox = null
     }
@@ -153,6 +161,7 @@ fun ActionableRow(
     val currentBox by rememberUpdatedState(box)
     val canDone = box.box.describe?.actions?.contains("done") == true
     val canMove = canMoveFrom(actions.profileBoxes, boxId)
+    val hasMenu by rememberUpdatedState(canDone || canMove)
     var menu by remember { mutableStateOf(false) }
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var suppressClick by remember { mutableStateOf(false) }
@@ -165,32 +174,36 @@ fun ActionableRow(
             .onGloballyPositioned { coords = it }
             .clickable { if (!suppressClick) onClick() }
             .pointerInput(boxId, item.id) {
-                var travelled = 0f
-                var moved = false
                 fun root(local: Offset) = coords?.takeIf { it.isAttached }?.localToRoot(local) ?: local
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { local ->
-                        suppressClick = true
-                        travelled = 0f
-                        moved = false
-                        current.drag.start(boxId, item, root(local))
-                    },
-                    onDrag = { change, amount ->
-                        change.consume()
-                        travelled += amount.getDistance()
-                        if (travelled > slop) moved = true
-                        current.drag.move(root(change.position))
-                    },
-                    onDragEnd = {
-                        val target = current.drag.finish()
-                        if (!moved) menu = true else resolveDrop(current, currentBox, item, target)
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val press = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                    suppressClick = true
+                    current.drag.start(boxId, item, root(press.position))
+                    var travelled = 0f
+                    var released = false
+                    try {
+                        while (!released) {
+                            // Initial pass, so the swipe-to-done child sees the moves as taken and never starts.
+                            val change = awaitPointerEvent(PointerEventPass.Initial).changes
+                                .firstOrNull { it.id == press.id } ?: break
+                            released = change.changedToUpIgnoreConsumed()
+                            if (!released) {
+                                travelled += change.positionChangeIgnoreConsumed().getDistance()
+                                current.drag.move(root(change.position))
+                            }
+                            change.consume()
+                        }
+                    } finally {
+                        if (released) {
+                            val target = current.drag.finish()
+                            if (travelled > slop) resolveDrop(current, currentBox, item, target) else menu = hasMenu
+                        } else {
+                            current.drag.cancel(boxId, item.id)
+                        }
                         scope.launch { delay(CLICK_GUARD_MILLIS); suppressClick = false }
-                    },
-                    onDragCancel = {
-                        current.drag.cancel()
-                        scope.launch { delay(CLICK_GUARD_MILLIS); suppressClick = false }
-                    },
-                )
+                    }
+                }
             },
     ) {
         SwipeDone(enabled = canDone, onDone = { actions.onDone(boxId, item.id) }) { content() }

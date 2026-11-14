@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -22,6 +23,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import tr.omertahaoztop.focusdeck.api.BoxView
 import tr.omertahaoztop.focusdeck.api.FocusdeckApi
 import tr.omertahaoztop.focusdeck.board.BoardViewModel
 import tr.omertahaoztop.focusdeck.settings.UiPrefs
@@ -189,5 +191,36 @@ class DragDropTest {
         rule.onNode(hasText("Bravo") and hasAnyAncestor(isDialog())).performClick()
         rule.waitUntil(5_000) { api.drops.isNotEmpty() }
         assertEquals("b", api.drops.single().first)
+    }
+
+    @Test
+    @Config(qualifiers = "tr-w841dp-h701dp")
+    fun sidewaysDragAfterLongPressDropsInsteadOfSwiping() {
+        val api = FakeApi(
+            listOf(
+                BoxView("b", "Mono · Bravo", "p-b", 0, 0, 1, 1, 3600, DONE_ONLY),
+                BoxView("a", "Mono · Alfa", "p-a", 0, 1, 1, 1, 3600, DONE_ONLY),
+            ),
+            mapOf("a" to listOf(item("a1", "A one")), "b" to listOf(item("b1", "B one"))),
+        )
+        show(api)
+        rule.waitForText("A one")
+        dragTo("A one", "B one")
+        rule.waitUntil(5_000) { api.drops.isNotEmpty() }
+        assertEquals("b", api.drops.single().first)
+        assertTrue(rule.onAllNodes(hasText("Bitti: A one")).fetchSemanticsNodes().isEmpty())
+        idleMain(6)
+        rule.waitForIdle()
+        assertTrue(api.actions.isEmpty())
+    }
+
+    @Test
+    fun longPressOnRowWithoutActionsOpensNoMenu() {
+        val api = FakeApi(listOf(testBox("a", "Mono · Alfa", NO_DONE)), mapOf("a" to listOf(item("a1", "A one"))))
+        show(api)
+        rule.waitForText("A one")
+        pickUp("A one")
+        release("A one")
+        assertTrue(rule.onAllNodes(isPopup()).fetchSemanticsNodes().isEmpty())
     }
 }
