@@ -165,7 +165,7 @@ class DragDropTest {
     }
 
     @Test
-    fun hoveringACollapsedSectionOpensIt() {
+    fun hoveringACollapsedSectionOpensItAndTakesTheDrop() {
         val api = api()
         show(api, UiPrefs(null, mapOf("d" to true), false))
         rule.waitForText("A one")
@@ -176,6 +176,8 @@ class DragDropTest {
         rule.waitForIdle()
         assertTrue(collapsedCalls.contains("d" to false))
         release("A one")
+        rule.waitUntil(5_000) { api.drops.isNotEmpty() }
+        assertEquals("d", api.drops.single().first)
     }
 
     @Test
@@ -222,5 +224,24 @@ class DragDropTest {
         pickUp("A one")
         release("A one")
         assertTrue(rule.onAllNodes(isPopup()).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun emptyBoxTakesADropWhileDragging() {
+        val api = FakeApi(
+            listOf(testBox("a", "Mono · Alfa", DONE_ONLY, row = 0), testBox("e", "Mono · Echo", DONE_ONLY, row = 1)),
+            mapOf("a" to listOf(item("a1", "A one"))),
+        )
+        show(api)
+        rule.waitForText("A one")
+        pickUp("A one")
+        val target = rule.onNodeWithTag("section-e").fetchSemanticsNode().boundsInRoot.center
+        moveOver("A one", target - centerOf("A one"))
+        rule.mainClock.advanceTimeBy(700)
+        rule.waitForIdle()
+        assertTrue(collapsedCalls.contains("e" to false))
+        release("A one")
+        rule.waitUntil(5_000) { api.drops.isNotEmpty() }
+        assertEquals("e", api.drops.single().first)
     }
 }

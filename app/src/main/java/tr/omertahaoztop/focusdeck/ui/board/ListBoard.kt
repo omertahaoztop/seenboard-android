@@ -51,6 +51,7 @@ import tr.omertahaoztop.focusdeck.board.Tab as BoardTab
 import tr.omertahaoztop.focusdeck.board.TITLE_SEPARATOR
 import tr.omertahaoztop.focusdeck.board.groupTabs
 import tr.omertahaoztop.focusdeck.board.listRows
+import tr.omertahaoztop.focusdeck.board.splitEmptyRuns
 import tr.omertahaoztop.focusdeck.settings.UiPrefs
 
 private const val HOVER_OPEN_MILLIS = 600L
@@ -136,7 +137,8 @@ private fun TabPage(
         val state = boxes[s.box.id]
         s.box.id to if (s.box.describe == null) 1 else state?.visibleCount() ?: 0
     }
-    val rows = listRows(tab.sections, counts, ui.collapsed)
+    val merged = listRows(tab.sections, counts, ui.collapsed)
+    val rows = if (itemActions?.drag?.active != null) merged.splitEmptyRuns() else merged
     val hover = itemActions?.drag?.hoverBox
     LaunchedEffect(hover) {
         val target = rows.filterIsInstance<ListRow.Box>().firstOrNull { it.section.box.id == hover }
