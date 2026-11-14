@@ -29,7 +29,7 @@ class ServerUrlTest {
     }
 
     @Test fun whitespaceIsTrimmed() {
-        assertEquals("https://deck.omertahaoztop.tr/", parseServerUrl("  https://deck.omertahaoztop.tr/ \n", false).getOrThrow().toString())
+        assertEquals("https://seenboard.omertahaoztop.tr/", parseServerUrl("  https://seenboard.omertahaoztop.tr/ \n", false).getOrThrow().toString())
     }
 
     @Test fun decoyHostsRejectedEvenWhenLocalAllowed() {

@@ -46,7 +46,7 @@ Her sürüm aynı anahtarla imzalanır. `apksigner verify --print-certs seenboar
 
 İlk açılışta uygulama sunucu adresini ve token'ı sorar.
 
-- **Adres:** `seenboard server`'a ulaşılan URL, örneğin `https://deck.example.com`. Release derlemesi yalnız `https://` kabul eder. Debug derlemesi `localhost`, `127.0.0.1` ve `10.0.2.2` (emülatörden bakınca bilgisayarın kendisi) için `http://` adresine de izin verir.
+- **Adres:** `seenboard server`'a ulaşılan URL, örneğin `https://seenboard.example.com`. Release derlemesi yalnız `https://` kabul eder. Debug derlemesi `localhost`, `127.0.0.1` ve `10.0.2.2` (emülatörden bakınca bilgisayarın kendisi) için `http://` adresine de izin verir.
 - **Token:** sunucudaki `token_file` dosyasının içeriği (bkz. [Sunucu](https://github.com/omertahaoztop/seenboard/blob/main/README.tr.md#sunucu)). Android Keystore'daki bir anahtarla şifrelenir, yalnız `Authorization` başlığında gönderilir. Uygulama yedeklemeye kapalıdır.
 
 Sunucu 401 dönerse uygulama token'ı unutup bu ekrana geri döner. Telefon kaybolursa sunucudaki `token_file` dosyasına yeni bir token yaz, `seenboard server`'ı yeniden başlat ve yeni token'ı öbür istemcilere dağıt.

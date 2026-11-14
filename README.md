@@ -46,7 +46,7 @@ Install it with `adb install seenboard-0.1.0.apk`, or open the file on the phone
 
 On first start the app asks for the server address and the token.
 
-- **Address:** the URL `seenboard server` is reachable at, for example `https://deck.example.com`. Release builds accept only `https://`. Debug builds also accept `http://` to `localhost`, `127.0.0.1` and `10.0.2.2` (the host as seen from the emulator).
+- **Address:** the URL `seenboard server` is reachable at, for example `https://seenboard.example.com`. Release builds accept only `https://`. Debug builds also accept `http://` to `localhost`, `127.0.0.1` and `10.0.2.2` (the host as seen from the emulator).
 - **Token:** the contents of the server's `token_file` (see [Server](https://github.com/omertahaoztop/seenboard#server)). It is encrypted with a key in the Android Keystore, sent only in the `Authorization` header, and the app opts out of backups.
 
 If the server answers 401 the app forgets the token and returns to this screen. If the phone is lost, write a new token to the server's `token_file`, restart `seenboard server` and give the new token to your other clients.
