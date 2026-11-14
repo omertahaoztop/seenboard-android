@@ -10,13 +10,13 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
-        android:name=".FocusdeckApp"
+        android:name=".SeenboardApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Focusdeck">
+        android:theme="@style/Theme.Seenboard">
         <activity
             android:name=".MainActivity"
             android:exported="true"

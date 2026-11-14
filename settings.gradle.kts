@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "focusdeck"
+rootProject.name = "seenboard-android"
 include(":app")

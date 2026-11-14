@@ -5,12 +5,12 @@ plugins {
 }
 
 android {
-    namespace = "tr.omertahaoztop.focusdeck"
+    namespace = "tr.omertahaoztop.seenboard"
     compileSdk = 36
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "tr.omertahaoztop.focusdeck"
+        applicationId = "tr.omertahaoztop.seenboard"
         minSdk = 26
         targetSdk = 36
         versionCode = 1
