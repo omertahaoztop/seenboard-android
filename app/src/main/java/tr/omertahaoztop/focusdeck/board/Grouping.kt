@@ -28,6 +28,10 @@ sealed interface ListRow {
     data class EmptyRun(val sections: List<Section>) : ListRow
 }
 
+fun List<ListRow>.splitEmptyRuns(): List<ListRow> = flatMap { row ->
+    if (row is ListRow.EmptyRun) row.sections.map { ListRow.Box(it, collapsed = true) } else listOf(row)
+}
+
 fun listRows(sections: List<Section>, counts: Map<String, Int>, overrides: Map<String, Boolean>): List<ListRow> {
     val rows = mutableListOf<ListRow>()
     val run = mutableListOf<Section>()

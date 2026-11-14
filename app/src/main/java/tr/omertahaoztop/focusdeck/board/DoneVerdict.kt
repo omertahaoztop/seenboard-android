@@ -7,17 +7,13 @@ import tr.omertahaoztop.focusdeck.api.ItemsResponse
 
 sealed interface DoneVerdict {
     data object Done : DoneVerdict
-    data class Failed(val message: String) : DoneVerdict
+    data class Failed(val failure: ApiFailure) : DoneVerdict
     data object Uncertain : DoneVerdict
 }
 
 fun doneVerdict(result: ApiResult<ActionResponse>): DoneVerdict = when (result) {
     is ApiResult.Ok -> DoneVerdict.Done
-    is ApiResult.Err -> when (val f = result.failure) {
-        is ApiFailure.Server -> DoneVerdict.Failed(f.message)
-        is ApiFailure.Network -> DoneVerdict.Failed(f.detail)
-        is ApiFailure.Uncertain -> DoneVerdict.Uncertain
-    }
+    is ApiResult.Err -> if (result.failure is ApiFailure.Uncertain) DoneVerdict.Uncertain else DoneVerdict.Failed(result.failure)
 }
 
 enum class Afterwards { GONE, STILL_THERE, UNKNOWN }

@@ -14,12 +14,12 @@ class DoneVerdictTest {
     @Test fun okIsDone() = assertEquals(DoneVerdict.Done, doneVerdict(ApiResult.Ok(ActionResponse())))
 
     @Test fun serverErrorFails() = assertEquals(
-        DoneVerdict.Failed("x"),
+        DoneVerdict.Failed(ApiFailure.Server(502, ErrorCode.PLUGIN, "x")),
         doneVerdict(ApiResult.Err(ApiFailure.Server(502, ErrorCode.PLUGIN, "x"))),
     )
 
     @Test fun networkFailsBecauseRequestNeverLeft() = assertEquals(
-        DoneVerdict.Failed("d"),
+        DoneVerdict.Failed(ApiFailure.Network(NetworkKind.CONNECT, "d")),
         doneVerdict(ApiResult.Err(ApiFailure.Network(NetworkKind.CONNECT, "d"))),
     )
 

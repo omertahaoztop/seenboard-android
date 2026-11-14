@@ -1,6 +1,8 @@
 package tr.omertahaoztop.focusdeck.ui
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import tr.omertahaoztop.focusdeck.R
 import tr.omertahaoztop.focusdeck.api.ApiFailure
 import tr.omertahaoztop.focusdeck.api.NetworkKind
@@ -19,3 +21,8 @@ fun errorText(failure: ApiFailure): Int = when (failure) {
         else -> R.string.error_generic
     }
 }
+
+@Composable
+fun failureText(failure: ApiFailure): String =
+    if (failure is ApiFailure.Server && failure.code != null && failure.message.isNotBlank()) failure.message
+    else stringResource(errorText(failure))

@@ -2,16 +2,20 @@ package tr.omertahaoztop.focusdeck.ui.actions
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -21,6 +25,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import tr.omertahaoztop.focusdeck.api.BoxView
 import tr.omertahaoztop.focusdeck.api.FocusdeckApi
 import tr.omertahaoztop.focusdeck.board.BoardViewModel
 import tr.omertahaoztop.focusdeck.settings.UiPrefs
@@ -51,7 +56,10 @@ class DragDropTest {
         ),
     )
 
-    private fun show(api: FocusdeckApi, ui: UiPrefs = UiPrefs(null, emptyMap(), false)) = rule.setContent {
+    private fun show(api: FocusdeckApi, ui: UiPrefs = UiPrefs(null, emptyMap(), false)) = rule.setContent { Board(api, ui) }
+
+    @Composable
+    private fun Board(api: FocusdeckApi, ui: UiPrefs = UiPrefs(null, emptyMap(), false)) {
         MaterialTheme {
             BoardScreen(
                 vm = viewModel<BoardViewModel> { BoardViewModel(api, "main") },
@@ -124,6 +132,18 @@ class DragDropTest {
     }
 
     @Test
+    fun undoBarShowsWhileAnotherMessageIsUp() {
+        val api = api()
+        show(api)
+        rule.waitForText("A one")
+        dragTo("A one", "C one")
+        rule.waitForText("Mono · Charlie bırakma kabul etmiyor")
+        rule.onNodeWithText("B one").performTouchInput { swipeLeft() }
+        rule.waitForText("Bitti: B one")
+        rule.onNodeWithText("Mono · Charlie bırakma kabul etmiyor").assertIsDisplayed()
+    }
+
+    @Test
     fun droppingTwoRowsDownReordersWhenSupported() {
         val api = api()
         show(api)
@@ -150,7 +170,7 @@ class DragDropTest {
     }
 
     @Test
-    fun hoveringACollapsedSectionOpensIt() {
+    fun hoveringACollapsedSectionOpensItAndTakesTheDrop() {
         val api = api()
         show(api, UiPrefs(null, mapOf("d" to true), false))
         rule.waitForText("A one")
@@ -161,6 +181,8 @@ class DragDropTest {
         rule.waitForIdle()
         assertTrue(collapsedCalls.contains("d" to false))
         release("A one")
+        rule.waitUntil(5_000) { api.drops.isNotEmpty() }
+        assertEquals("d", api.drops.single().first)
     }
 
     @Test
@@ -176,5 +198,70 @@ class DragDropTest {
         rule.onNode(hasText("Bravo") and hasAnyAncestor(isDialog())).performClick()
         rule.waitUntil(5_000) { api.drops.isNotEmpty() }
         assertEquals("b", api.drops.single().first)
+    }
+
+    @Test
+    fun moveDialogSurvivesRecreation() {
+        val api = api()
+        val tester = StateRestorationTester(rule)
+        tester.setContent { Board(api) }
+        rule.waitForText("A one")
+        pickUp("A one")
+        release("A one")
+        rule.onNodeWithText("Taşı…").performClick()
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNode(hasText("Bravo") and hasAnyAncestor(isDialog())).performClick()
+        rule.waitUntil(5_000) { api.drops.isNotEmpty() }
+        assertEquals("b" to "a1", api.drops.single().let { it.first to it.second.item.id })
+    }
+
+    @Test
+    @Config(qualifiers = "tr-w841dp-h701dp")
+    fun sidewaysDragAfterLongPressDropsInsteadOfSwiping() {
+        val api = FakeApi(
+            listOf(
+                BoxView("b", "Mono · Bravo", "p-b", 0, 0, 1, 1, 3600, DONE_ONLY),
+                BoxView("a", "Mono · Alfa", "p-a", 0, 1, 1, 1, 3600, DONE_ONLY),
+            ),
+            mapOf("a" to listOf(item("a1", "A one")), "b" to listOf(item("b1", "B one"))),
+        )
+        show(api)
+        rule.waitForText("A one")
+        dragTo("A one", "B one")
+        rule.waitUntil(5_000) { api.drops.isNotEmpty() }
+        assertEquals("b", api.drops.single().first)
+        assertTrue(rule.onAllNodes(hasText("Bitti: A one")).fetchSemanticsNodes().isEmpty())
+        idleMain(6)
+        rule.waitForIdle()
+        assertTrue(api.actions.isEmpty())
+    }
+
+    @Test
+    fun longPressOnRowWithoutActionsOpensNoMenu() {
+        val api = FakeApi(listOf(testBox("a", "Mono · Alfa", NO_DONE)), mapOf("a" to listOf(item("a1", "A one"))))
+        show(api)
+        rule.waitForText("A one")
+        pickUp("A one")
+        release("A one")
+        assertTrue(rule.onAllNodes(isPopup()).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun emptyBoxTakesADropWhileDragging() {
+        val api = FakeApi(
+            listOf(testBox("a", "Mono · Alfa", DONE_ONLY, row = 0), testBox("e", "Mono · Echo", DONE_ONLY, row = 1)),
+            mapOf("a" to listOf(item("a1", "A one"))),
+        )
+        show(api)
+        rule.waitForText("A one")
+        pickUp("A one")
+        val target = rule.onNodeWithTag("section-e").fetchSemanticsNode().boundsInRoot.center
+        moveOver("A one", target - centerOf("A one"))
+        rule.mainClock.advanceTimeBy(700)
+        rule.waitForIdle()
+        assertTrue(collapsedCalls.contains("e" to false))
+        release("A one")
+        rule.waitUntil(5_000) { api.drops.isNotEmpty() }
+        assertEquals("e", api.drops.single().first)
     }
 }

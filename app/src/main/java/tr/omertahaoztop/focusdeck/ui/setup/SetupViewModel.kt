@@ -1,6 +1,7 @@
 package tr.omertahaoztop.focusdeck.ui.setup
 
 import androidx.annotation.StringRes
+import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,6 +14,8 @@ import tr.omertahaoztop.focusdeck.api.UrlProblemException
 import tr.omertahaoztop.focusdeck.api.parseServerUrl
 import tr.omertahaoztop.focusdeck.ui.Screen
 import tr.omertahaoztop.focusdeck.ui.errorText
+import java.io.IOException
+import java.security.GeneralSecurityException
 
 data class SetupState(val busy: Boolean = false, @StringRes val error: Int? = null)
 
@@ -20,11 +23,14 @@ class SetupViewModel(
     private val allowLocalHttp: Boolean,
     private val apiFor: (HttpUrl, String) -> FocusdeckApi,
     private val save: suspend (HttpUrl, String, String) -> Unit,
-) {
+) : ViewModel() {
     private val _state = MutableStateFlow(SetupState())
     val state: StateFlow<SetupState> = _state.asStateFlow()
 
     private var pending: Pair<HttpUrl, String>? = null
+
+    /** False after process death: the token behind a restored profile list is gone. */
+    val canPick: Boolean get() = pending != null
 
     suspend fun connect(rawUrl: String, rawToken: String): Screen? {
         if (_state.value.busy) return null
@@ -74,12 +80,18 @@ class SetupViewModel(
         return finish(url, token, profile)
     }
 
-    private suspend fun finish(url: HttpUrl, token: String, profile: String): Screen {
-        try {
+    private suspend fun finish(url: HttpUrl, token: String, profile: String): Screen? {
+        val error = try {
             save(url, token, profile)
+            null
+        } catch (_: GeneralSecurityException) {
+            R.string.setup_error_save
+        } catch (_: IOException) {
+            R.string.setup_error_save
         } finally {
             _state.value = SetupState()
         }
+        if (error != null) return fail(error)
         pending = null
         return Screen.Board
     }

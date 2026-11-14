@@ -12,7 +12,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import okhttp3.Call
 import okhttp3.Callback

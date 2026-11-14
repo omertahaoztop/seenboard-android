@@ -64,4 +64,14 @@ class GroupingTest {
             listRows(s, counts, mapOf("C" to true)),
         )
     }
+
+    @Test
+    fun splittingEmptyRunsGivesEachBoxItsOwnCollapsedHeader() {
+        val s = listOf(sec("A"), sec("B"), sec("C"))
+        val rows = listOf(ListRow.EmptyRun(listOf(s[0], s[1])), ListRow.Box(s[2], false))
+        assertEquals(
+            listOf(ListRow.Box(s[0], true), ListRow.Box(s[1], true), ListRow.Box(s[2], false)),
+            rows.splitEmptyRuns(),
+        )
+    }
 }

@@ -2,6 +2,9 @@ package tr.omertahaoztop.focusdeck.ui.board
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
@@ -24,12 +27,17 @@ import tr.omertahaoztop.focusdeck.api.FocusdeckApi
 import tr.omertahaoztop.focusdeck.api.ItemsResponse
 import tr.omertahaoztop.focusdeck.api.ProfileView
 import tr.omertahaoztop.focusdeck.board.BoardViewModel
+import tr.omertahaoztop.focusdeck.ui.actions.idleMain
 
 private class ScriptedApi(val profile: ApiResult<ProfileView>, val items: List<tr.omertahaoztop.focusdeck.api.Item> = emptyList()) :
     FocusdeckApi {
+    var itemCalls = 0
     override suspend fun profiles() = error("unused")
     override suspend fun profile(p: String) = profile
-    override suspend fun items(p: String, box: String): ApiResult<ItemsResponse> = ApiResult.Ok(ItemsResponse(items, "t"))
+    override suspend fun items(p: String, box: String): ApiResult<ItemsResponse> {
+        itemCalls++
+        return ApiResult.Ok(ItemsResponse(items, "t"))
+    }
     override suspend fun action(p: String, box: String, req: ActionRequest): ApiResult<ActionResponse> = error("unused")
     override suspend fun drop(p: String, box: String, req: DropRequest, key: String): ApiResult<DropResponse> = error("unused")
     override suspend fun capture(p: String, req: CaptureRequest, key: String) = error("unused")
@@ -70,6 +78,31 @@ class BoardScreenTest {
             rule.onAllNodesWithTextCount("Loaded item") > 0
         }
         rule.onNodeWithText("Loaded item").assertIsDisplayed()
+    }
+
+    @Test
+    fun leavingTheBoardStopsPolling() {
+        val api = ScriptedApi(ApiResult.Ok(ProfileView("main", null, listOf(box("a", "Mono · A")))))
+        var onBoard by mutableStateOf(true)
+        rule.setContent {
+            MaterialTheme {
+                if (onBoard) {
+                    BoardScreen(
+                        vm = viewModel<BoardViewModel> { BoardViewModel(api, "main") },
+                        ui = NO_PREFS,
+                        actions = BoardActions({}, {}, { _, _ -> }, {}),
+                        openItem = null,
+                    )
+                }
+            }
+        }
+        rule.waitUntil(5_000) { api.itemCalls > 0 }
+        onBoard = false
+        rule.waitForIdle()
+        val before = api.itemCalls
+        idleMain(150)
+        rule.waitForIdle()
+        assertEquals(before, api.itemCalls)
     }
 }
 

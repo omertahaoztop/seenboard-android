@@ -24,10 +24,10 @@ class CaptureWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
 
 const val CAPTURE_DRAIN_WORK = "capture-drain"
 
-fun enqueueCaptureDrain(context: Context) {
+fun enqueueCaptureDrain(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
     val request = OneTimeWorkRequestBuilder<CaptureWorker>()
         .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
         .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
         .build()
-    WorkManager.getInstance(context).enqueueUniqueWork(CAPTURE_DRAIN_WORK, ExistingWorkPolicy.KEEP, request)
+    WorkManager.getInstance(context).enqueueUniqueWork(CAPTURE_DRAIN_WORK, policy, request)
 }

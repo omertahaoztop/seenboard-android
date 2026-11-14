@@ -1,6 +1,10 @@
 package tr.omertahaoztop.focusdeck.ui.board
 
 import android.app.Application
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsDisplayed
@@ -20,8 +24,17 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import tr.omertahaoztop.focusdeck.api.Item
 import tr.omertahaoztop.focusdeck.api.ApiFailure
+import tr.omertahaoztop.focusdeck.api.ErrorCode
 import tr.omertahaoztop.focusdeck.api.NetworkKind
+import tr.omertahaoztop.focusdeck.api.ProfileView
 import tr.omertahaoztop.focusdeck.board.BoardState
 
 @RunWith(RobolectricTestRunner::class)
@@ -32,6 +45,8 @@ class ListBoardTest {
 
     private val collapsed = mutableListOf<Pair<String, Boolean>>()
     private val tabs = mutableListOf<String>()
+    private var refreshes = 0
+    private val dones = mutableListOf<Pair<String, String>>()
 
     private fun show(
         state: BoardState = monoPersonalState(),
@@ -43,8 +58,8 @@ class ListBoardTest {
                 ui = NO_PREFS,
                 actions = BoardActions({}, { tabs += it }, { id, c -> collapsed += id to c }, {}),
                 openItem = openItem,
-                onRefresh = {},
-                onDone = { _, _ -> },
+                onRefresh = { refreshes++ },
+                onDone = { b, i -> dones += b to i },
             )
         }
     }
@@ -91,6 +106,18 @@ class ListBoardTest {
         rule.waitForIdle()
         rule.onNodeWithText("Kişisel 2").assertIsSelected()
         assertEquals(listOf("Kişisel"), tabs)
+        assertEquals(emptyList<Pair<String, String>>(), dones)
+    }
+
+    @Test
+    fun swipeOnADoneRowMarksItDoneAndKeepsTheTab() {
+        show()
+        rule.onNodeWithText("Item r2").performTouchInput { swipeLeft() }
+        rule.waitForIdle()
+        // SwipeToDismissBox asks confirmValueChange on every move past the threshold; the view model ignores repeats.
+        assertEquals(listOf("r" to "r2"), dones.distinct())
+        rule.onNodeWithText("Mono 3").assertIsSelected()
+        assertEquals(emptyList<String>(), tabs)
     }
 
     @Test
@@ -119,22 +146,98 @@ class ListBoardTest {
     }
 
     @Test
-    fun staleBoxKeepsItemsAndShowsError() {
-        show(
-            boardState(
-                box("a", "Mono · A") to listOf(item("a1")),
-                configure = { _, s -> s.copy(stale = true, error = "timeout!") },
-            ),
-        )
-        rule.onNodeWithText("Item a1").assertIsDisplayed()
-        rule.onNodeWithText("timeout!").assertIsDisplayed()
+    fun unreachableBannerOffersRetryBeforeAnyProfileLoaded() {
+        show(BoardState(unreachable = ApiFailure.Network(NetworkKind.CONNECT, "x")))
+        rule.onNodeWithText("Yeniden dene").performClick()
+        assertEquals(1, refreshes)
     }
 
     @Test
-    fun openItemShowsDetailOnceAndStaysClosed() {
-        show(openItem = "r" to "r2")
+    fun profileWithoutBoxesShowsEmptyStateWithRefresh() {
+        show(BoardState(profile = ProfileView("main", null, emptyList())))
+        rule.onNodeWithText("Bu profilde kutu yok").assertIsDisplayed()
+        rule.onNodeWithText("Yenile").performClick()
+        assertEquals(1, refreshes)
+    }
+
+    @Test
+    fun staleBoxKeepsItemsAndShowsALocalizedFailure() {
+        show(
+            boardState(
+                box("a", "Mono · A") to listOf(item("a1")),
+                configure = { _, s -> s.copy(stale = true, failure = ApiFailure.Uncertain("SocketTimeoutException")) },
+            ),
+        )
+        rule.onNodeWithText("Item a1").assertIsDisplayed()
+        rule.onNodeWithText("Sunucu zamanında yanıt vermedi. İstek uygulanmış olabilir.").assertIsDisplayed()
+        rule.onNodeWithText("SocketTimeoutException", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun serverMessageShowsOnlyWhenTheFailureHasAnErrorBody() {
+        show(
+            boardState(
+                box("a", "Mono · A") to listOf(item("a1")),
+                box("b", "Mono · B", row = 1) to listOf(item("b1")),
+                configure = { b, s ->
+                    val failure = if (b.id == "a") ApiFailure.Server(502, ErrorCode.PLUGIN, "plugin down") else ApiFailure.Server(500, null, "HTTP 500")
+                    s.copy(stale = true, failure = failure)
+                },
+            ),
+        )
+        rule.onNodeWithText("plugin down").assertIsDisplayed()
+        rule.onNodeWithText("Sunucu bir hata döndürdü.").assertIsDisplayed()
+        rule.onNodeWithText("HTTP 500").assertDoesNotExist()
+    }
+
+    private var open by mutableStateOf<Pair<String, String>?>(null)
+    private var onBoard by mutableStateOf(true)
+    private var handled = 0
+
+    private fun showWithOpenItem(target: Pair<String, String>) {
+        open = target
+        rule.setContent {
+            MaterialTheme {
+                if (onBoard) {
+                    BoardContent(
+                        state = monoPersonalState(),
+                        ui = NO_PREFS,
+                        actions = BoardActions({}, {}, { _, _ -> }, {}),
+                        openItem = open,
+                        onOpenItemHandled = {
+                            handled++
+                            open = null
+                        },
+                        onRefresh = {},
+                        onDone = { _, _ -> },
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun openItemIsHandledOnceAndTheSameItemCanOpenAgain() {
+        showWithOpenItem("r" to "r2")
+        rule.onNodeWithText("Bitti").assertIsDisplayed()
+        assertEquals(1, handled)
+        rule.onNodeWithText("Geri").performClick()
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Bitti").assertCountEquals(0)
+        open = "r" to "r2"
+        rule.waitForIdle()
+        rule.onNodeWithText("Bitti").assertIsDisplayed()
+        assertEquals(2, handled)
+    }
+
+    @Test
+    fun returningToTheBoardDoesNotReopenAHandledItem() {
+        showWithOpenItem("r" to "r2")
         rule.onNodeWithText("Bitti").assertIsDisplayed()
         rule.onNodeWithText("Geri").performClick()
+        onBoard = false
+        rule.waitForIdle()
+        onBoard = true
         rule.waitForIdle()
         rule.onAllNodesWithText("Bitti").assertCountEquals(0)
     }
@@ -143,5 +246,37 @@ class ListBoardTest {
     fun skeletonsWhileProfileLoads() {
         show(BoardState(loadingProfile = true))
         rule.onAllNodesWithTag("skeleton").assertCountEquals(3)
+    }
+
+    @Test
+    fun dueTextCatchesUpWithTheClockOnResume() {
+        var clock = ZonedDateTime.of(2026, 11, 14, 23, 50, 0, 0, ZoneId.of("Europe/Istanbul"))
+        val owner = object : LifecycleOwner {
+            val registry = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
+            override val lifecycle: Lifecycle get() = registry
+        }
+        val state = boardState(box("a", "Mono · A") to listOf(Item("a1", "Kira", due = "2026-11-15")))
+        rule.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                MaterialTheme {
+                    BoardContent(
+                        state = state,
+                        ui = NO_PREFS,
+                        actions = BoardActions({}, {}, { _, _ -> }, {}),
+                        openItem = null,
+                        onRefresh = {},
+                        onDone = { _, _ -> },
+                        clock = { clock },
+                    )
+                }
+            }
+        }
+        rule.onNodeWithText("yarın").assertIsDisplayed()
+        clock = clock.plusMinutes(20)
+        rule.runOnIdle {
+            owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        }
+        rule.onNodeWithText("bugün").assertIsDisplayed()
     }
 }

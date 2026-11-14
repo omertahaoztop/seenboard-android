@@ -71,7 +71,7 @@ class AndroidAlarms(private val context: Context) : AlarmScheduler, ReminderNoti
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setSmallIcon(R.drawable.ic_stat_reminder)
             .setContentTitle(payload.title)
             .setContentText("${payload.boxTitle} · ${localTime(payload.at)}")
             .setContentIntent(tap)

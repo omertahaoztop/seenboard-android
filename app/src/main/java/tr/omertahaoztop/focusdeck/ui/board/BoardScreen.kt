@@ -1,9 +1,11 @@
 package tr.omertahaoztop.focusdeck.ui.board
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -23,6 +26,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +36,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -66,7 +71,7 @@ import tr.omertahaoztop.focusdeck.board.BoardViewModel
 import tr.omertahaoztop.focusdeck.board.useGrid
 import tr.omertahaoztop.focusdeck.settings.UiPrefs
 import tr.omertahaoztop.focusdeck.ui.detail.ItemDetail
-import tr.omertahaoztop.focusdeck.ui.errorText
+import tr.omertahaoztop.focusdeck.ui.failureText
 
 data class BoardActions(
     val onSettings: () -> Unit,
@@ -81,15 +86,21 @@ fun BoardScreen(
     ui: UiPrefs,
     actions: BoardActions,
     openItem: Pair<String, String>?,
+    onOpenItemHandled: () -> Unit = {},
     capture: CaptureHandle? = null,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val undoBar = remember { SnackbarHostState() }
     val latest by rememberUpdatedState(state)
+    val activity = LocalActivity.current
+    // A configuration change rebuilds the screen around the same view model; the undo window stays open.
+    fun leave() = vm.stop(flush = activity?.isChangingConfigurations != true)
     LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.start() }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.stop() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { leave() }
+    DisposableEffect(vm) { onDispose { leave() } }
     LaunchedEffect(vm) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             vm.authLost.collect { actions.onAuthLost() }
@@ -101,7 +112,7 @@ fun BoardScreen(
     val undoLabel = stringResource(R.string.board_undo)
     LaunchedEffect(pending) {
         if (doneText == null) return@LaunchedEffect
-        val result = snackbar.showSnackbar(message = doneText, actionLabel = undoLabel, duration = SnackbarDuration.Indefinite)
+        val result = undoBar.showSnackbar(message = doneText, actionLabel = undoLabel, duration = SnackbarDuration.Indefinite)
         if (result == SnackbarResult.ActionPerformed) vm.undoDone()
     }
 
@@ -146,22 +157,25 @@ fun BoardScreen(
         ui = ui,
         actions = actions,
         openItem = openItem,
+        onOpenItemHandled = onOpenItemHandled,
         onRefresh = vm::refreshAll,
         onDone = vm::requestDone,
         onDrop = vm::drop,
         onReorder = vm::reorder,
         snackbar = snackbar,
+        undoBar = undoBar,
         capture = captureState,
     )
 }
 
 @Composable
-private fun messageText(message: BoardMessage): String? = when (message) {
+internal fun messageText(message: BoardMessage): String? = when (message) {
     is BoardMessage.Done -> null
-    is BoardMessage.DoneFailed -> stringResource(R.string.board_done_failed, message.title, message.message)
+    is BoardMessage.DoneFailed -> stringResource(R.string.board_done_failed, message.title, failureText(message.failure))
     is BoardMessage.DoneUncertain -> stringResource(R.string.board_done_uncertain)
+    is BoardMessage.DoneUnconfirmed -> stringResource(R.string.board_done_unconfirmed)
     is BoardMessage.DropRejected -> stringResource(R.string.board_drop_rejected, message.boxTitle)
-    is BoardMessage.ActionFailed -> message.message
+    is BoardMessage.ActionFailed -> failureText(message.failure)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -174,41 +188,44 @@ internal fun BoardContent(
     onRefresh: () -> Unit,
     onDone: (String, String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenItemHandled: () -> Unit = {},
     onDrop: (String, String, String) -> Unit = { _, _, _ -> },
     onReorder: (String, String, Int) -> Unit = { _, _, _ -> },
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
+    undoBar: SnackbarHostState = remember { SnackbarHostState() },
     capture: CaptureUiState? = null,
+    clock: () -> ZonedDateTime = ZonedDateTime::now,
 ) {
     val sizeClass = currentWindowAdaptiveInfo().windowSizeClass
     val grid = useGrid(sizeClass.minWidthDp.toFloat(), sizeClass.minHeightDp.toFloat())
-    val now = remember(state.boxes) { ZonedDateTime.now() }
+    var now by remember { mutableStateOf(clock()) }
+    LaunchedEffect(state.boxes) { now = clock() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { now = clock() }
 
     var detailBox by rememberSaveable { mutableStateOf<String?>(null) }
     var detailItem by rememberSaveable { mutableStateOf<String?>(null) }
-    var handledBox by rememberSaveable { mutableStateOf<String?>(null) }
-    var handledItem by rememberSaveable { mutableStateOf<String?>(null) }
-    var moving by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var moving by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
     val drag = remember { DragState() }
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
     val profileBoxes = state.profile?.boxes.orEmpty()
-    val itemActions = ItemActions(
-        drag = drag,
-        boxes = state.boxes,
-        profileBoxes = profileBoxes,
-        onDone = onDone,
-        onDrop = onDrop,
-        onReorder = onReorder,
-        onMove = { b, i -> moving = b to i },
-    )
+    val itemActions = remember(drag, profileBoxes, onDone, onDrop, onReorder) {
+        ItemActions(
+            drag = drag,
+            profileBoxes = profileBoxes,
+            onDone = onDone,
+            onDrop = onDrop,
+            onReorder = onReorder,
+            onMove = { b, i -> moving = b to i },
+        )
+    }
 
+    val openHandled by rememberUpdatedState(onOpenItemHandled)
     LaunchedEffect(openItem, state.boxes) {
         val target = openItem ?: return@LaunchedEffect
-        if (target.first == handledBox && target.second == handledItem) return@LaunchedEffect
         if (state.boxes[target.first]?.items?.any { it.id == target.second } == true) {
-            handledBox = target.first
-            handledItem = target.second
             detailBox = target.first
             detailItem = target.second
+            openHandled()
         }
     }
 
@@ -251,7 +268,12 @@ internal fun BoardContent(
 
     Box(modifier.onGloballyPositioned { rootOrigin = it.positionInRoot() }) {
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = {
+            Column {
+                SnackbarHost(snackbar)
+                SnackbarHost(undoBar)
+            }
+        },
         floatingActionButton = { if (capture != null && !fullPage) CaptureFab(capture::open) },
         topBar = {
             if (!fullPage) {
@@ -274,18 +296,28 @@ internal fun BoardContent(
                 return@Column
             }
             state.unreachable?.let { failure ->
-                Text(
-                    stringResource(R.string.board_unreachable, stringResource(errorText(failure))),
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer)
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                )
+                Row(
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(start = 16.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.board_unreachable, failureText(failure)),
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+                    )
+                    TextButton(
+                        onClick = onRefresh,
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer),
+                    ) { Text(stringResource(R.string.board_retry)) }
+                }
             }
             if (capture != null) QueueLine(capture.notes, onFailedClick = { capture.failedOpen = true })
             val profile = state.profile
             if (profile == null) {
                 Skeletons()
+            } else if (profile.boxes.isEmpty()) {
+                EmptyProfile(onRefresh)
             } else if (grid) {
                 GridBoard(profile, state.boxes, now, { b, i -> detailBox = b; detailItem = i.id }, Modifier.weight(1f), itemActions)
             } else {
@@ -345,5 +377,13 @@ private fun Skeletons() {
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {}
         }
+    }
+}
+
+@Composable
+private fun EmptyProfile(onRefresh: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.board_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = onRefresh) { Text(stringResource(R.string.board_refresh)) }
     }
 }

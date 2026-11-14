@@ -1,7 +1,7 @@
 package tr.omertahaoztop.focusdeck.ui.actions
 
 import android.os.Looper
-import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.hasText
 import java.time.OffsetDateTime
 import java.util.concurrent.TimeUnit
@@ -18,6 +18,7 @@ import tr.omertahaoztop.focusdeck.api.FocusdeckApi
 import tr.omertahaoztop.focusdeck.api.Item
 import tr.omertahaoztop.focusdeck.api.ItemsResponse
 import tr.omertahaoztop.focusdeck.api.ProfileView
+import tr.omertahaoztop.focusdeck.api.ProfilesResponse
 import tr.omertahaoztop.focusdeck.api.BoxView
 import tr.omertahaoztop.focusdeck.api.ErrorCode
 import tr.omertahaoztop.focusdeck.api.ApiFailure
@@ -38,7 +39,9 @@ class FakeApi(boxes: List<BoxView>, items: Map<String, List<Item>>) : FocusdeckA
     var captureResult: ApiResult<CaptureResponse> =
         ApiResult.Err(ApiFailure.Server(400, ErrorCode.INVALID, "unset"))
 
-    override suspend fun profiles() = error("unused")
+    var profilesResult: ApiResult<ProfilesResponse> = ApiResult.Ok(ProfilesResponse(listOf("main")))
+
+    override suspend fun profiles() = profilesResult
     override suspend fun profile(p: String) = ApiResult.Ok(profileView)
     override suspend fun items(p: String, box: String): ApiResult<ItemsResponse> =
         ApiResult.Ok(ItemsResponse(lists[box].orEmpty().toList(), "t"))
@@ -62,6 +65,6 @@ fun idleMain(seconds: Long) {
     shadowOf(Looper.getMainLooper()).idleFor(seconds, TimeUnit.SECONDS)
 }
 
-fun ComposeContentTestRule.waitForText(text: String) {
+fun ComposeTestRule.waitForText(text: String) {
     waitUntil(5_000) { onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
 }
