@@ -27,7 +27,7 @@
             android:exported="false" />
         <receiver
             android:name=".reminders.SyncTriggerReceiver"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />

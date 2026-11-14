@@ -72,10 +72,12 @@ class ReminderStore(private val store: DataStore<ReminderState>) {
 @Volatile
 private var singleton: DataStore<ReminderState>? = null
 
-fun reminderStateStore(context: Context): DataStore<ReminderState> =
-    singleton ?: synchronized(ReminderStateSerializer) {
+fun reminderStateStore(context: Context): DataStore<ReminderState> {
+    val appContext = context.applicationContext
+    return singleton ?: synchronized(ReminderStateSerializer) {
         singleton ?: DataStoreFactory.create(
             serializer = ReminderStateSerializer,
             corruptionHandler = ReplaceFileCorruptionHandler { ReminderState() },
-        ) { File(context.applicationContext.filesDir, "reminder-state.json") }.also { singleton = it }
+        ) { File(appContext.filesDir, "reminder-state.json") }.also { singleton = it }
     }
+}

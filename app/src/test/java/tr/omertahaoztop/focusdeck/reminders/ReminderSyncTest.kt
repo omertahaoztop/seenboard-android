@@ -1,6 +1,10 @@
 package tr.omertahaoztop.focusdeck.reminders
 
 import androidx.datastore.core.DataStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
@@ -33,7 +37,9 @@ class ReminderSyncTest {
     ) : FocusdeckApi {
         var sinceSeen: OffsetDateTime? = null
         var calls = 0
+        var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         override suspend fun reminders(p: String, since: OffsetDateTime): ApiResult<RemindersResponse> {
+            gate?.await()
             calls++
             sinceSeen = since
             return reminders
@@ -108,7 +114,7 @@ class ReminderSyncTest {
     fun noConnectionDoesNothing() = runTest {
         val alarms = FakeAlarms()
         val store = ReminderStore(MemoryDataStore())
-        sync(null, store, alarms).run()
+        assertTrue(sync(null, store, alarms).run())
         assertTrue(alarms.shown.isEmpty() && alarms.scheduled.isEmpty() && alarms.cancelled.isEmpty())
         assertEquals(ReminderState(), store.state())
     }
@@ -142,5 +148,34 @@ class ReminderSyncTest {
         store.markShown("old", t0)
         store.markShown("new", t0 + Duration.ofHours(49).toMillis())
         assertEquals(setOf("new"), store.state().shown.keys)
+    }
+
+    @Test
+    fun rearmsAlreadyScheduledKeys() = runTest {
+        val future = rem(nowOdt.plusHours(2), "future")
+        val p = AlarmPayload(reminderKey(future), "b1", "Box One", "future", "Title future", future.at)
+        val store = ReminderStore(MemoryDataStore(ReminderState(scheduled = mapOf(p.key to p))))
+        val api = FakeApi(ApiResult.Ok(RemindersResponse(listOf(future))), profileOk())
+        val alarms = FakeAlarms()
+        assertTrue(sync(api, store, alarms).run())
+        assertEquals(listOf(p.key), alarms.scheduled.map { it.first.key })
+        assertTrue(alarms.cancelled.isEmpty())
+    }
+
+    @Test
+    fun overlappingRunsNotifyOnce() = runBlocking {
+        val past = rem(nowOdt.minusMinutes(5), "past")
+        val api = FakeApi(ApiResult.Ok(RemindersResponse(listOf(past))), profileOk())
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        api.gate = gate
+        val store = ReminderStore(MemoryDataStore())
+        val alarms = FakeAlarms()
+        val s = sync(api, store, alarms)
+        val a = async(Dispatchers.Default) { s.run() }
+        val b = async(Dispatchers.Default) { s.run() }
+        delay(100)
+        gate.complete(Unit)
+        assertTrue(a.await() && b.await())
+        assertEquals(1, alarms.shown.size)
     }
 }

@@ -69,6 +69,35 @@ class AlarmReceiverTest {
         runBlocking { AlarmReceiver().handle(app, AndroidAlarms.alarmIntent(app, payload)) }
         val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         assertTrue(shadowOf(nm).allNotifications.isEmpty())
+        assertTrue(runBlocking { app.reminderStore.state() }.shown.containsKey(payload.key))
+    }
+
+    @Test
+    fun alreadyShownKeyShowsNothing() {
+        val app = ApplicationProvider.getApplicationContext<TestReminderApp>()
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        runBlocking { app.reminderStore.markShown(payload.key, System.currentTimeMillis()) }
+        runBlocking { AlarmReceiver().handle(app, AndroidAlarms.alarmIntent(app, payload)) }
+        val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        assertTrue(shadowOf(nm).allNotifications.isEmpty())
+    }
+
+    @Test
+    fun rearmSchedulesOnlyFuturePayloads() {
+        val now = java.time.Instant.parse("2026-11-14T10:00:00Z")
+        fun p(id: String, at: String) = AlarmPayload("k$id", "b", "B", id, "T", at)
+        val future = p("f", "2026-11-14T15:00:00+03:00")
+        val past = p("p", "2026-11-14T12:00:00+03:00")
+        val store = ReminderStore(
+            MemoryDataStore(ReminderState(scheduled = mapOf(future.key to future, past.key to past))),
+        )
+        val got = mutableListOf<Pair<String, Long>>()
+        val alarms = object : AlarmScheduler {
+            override fun schedule(payload: AlarmPayload, atMillis: Long) { got += payload.key to atMillis }
+            override fun cancel(key: String) {}
+        }
+        runBlocking { rearmScheduled(store, alarms, now) }
+        assertEquals(listOf("kf" to java.time.Instant.parse("2026-11-14T12:00:00Z").toEpochMilli()), got)
     }
 
     @Test

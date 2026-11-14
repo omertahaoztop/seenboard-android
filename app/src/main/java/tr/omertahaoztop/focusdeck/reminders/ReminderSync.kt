@@ -1,6 +1,9 @@
 package tr.omertahaoztop.focusdeck.reminders
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import tr.omertahaoztop.focusdeck.api.ApiResult
+import tr.omertahaoztop.focusdeck.api.BoxReminder
 import tr.omertahaoztop.focusdeck.api.FocusdeckApi
 import java.time.Duration
 import java.time.Instant
@@ -15,6 +18,8 @@ interface ReminderNotifier {
     fun show(payload: AlarmPayload)
 }
 
+internal val reminderMutex = Mutex()
+
 private val LOOKBACK: Duration = Duration.ofHours(12)
 
 class ReminderSync(
@@ -25,7 +30,9 @@ class ReminderSync(
     private val now: () -> Instant,
 ) {
     /** True when nothing needs a retry; false when the server call failed. */
-    suspend fun run(): Boolean {
+    suspend fun run(): Boolean = reminderMutex.withLock { runLocked() }
+
+    private suspend fun runLocked(): Boolean {
         val (api, profile) = connection() ?: return true
         val at = now()
         val since = at.minus(LOOKBACK).atOffset(ZoneOffset.UTC)
@@ -44,7 +51,7 @@ class ReminderSync(
                 is ApiResult.Err -> emptyMap()
             }
         }
-        fun payload(r: tr.omertahaoztop.focusdeck.api.BoxReminder) = AlarmPayload(
+        fun payload(r: BoxReminder) = AlarmPayload(
             key = reminderKey(r),
             boxId = r.boxId,
             boxTitle = titles[r.boxId] ?: r.boxId,
@@ -57,7 +64,7 @@ class ReminderSync(
         val scheduled = LinkedHashMap<String, AlarmPayload>()
         for (r in plan.schedule) {
             val p = payload(r)
-            alarms.schedule(p, reminderInstant(r)!!.toEpochMilli())
+            alarms.schedule(p, plan.scheduleMillis.getValue(p.key))
             scheduled[p.key] = p
         }
         store.setScheduled(scheduled)

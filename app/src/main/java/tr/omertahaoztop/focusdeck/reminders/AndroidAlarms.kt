@@ -63,9 +63,10 @@ class AndroidAlarms(private val context: Context) : AlarmScheduler, ReminderNoti
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             .putExtra(EXTRA_BOX, payload.boxId)
             .putExtra(EXTRA_ITEM, payload.itemId)
+            .setData(keyUri(payload.key))
         val tap = PendingIntent.getActivity(
             context,
-            payload.key.hashCode(),
+            0,
             open,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
@@ -75,9 +76,10 @@ class AndroidAlarms(private val context: Context) : AlarmScheduler, ReminderNoti
             .setContentText("${payload.boxTitle} · ${localTime(payload.at)}")
             .setContentIntent(tap)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .build()
-        nm.notify(payload.key.hashCode(), notification)
+        nm.notify(payload.key, 0, notification)
     }
 
     private fun pendingIntent(intent: Intent): PendingIntent =
@@ -99,7 +101,7 @@ class AndroidAlarms(private val context: Context) : AlarmScheduler, ReminderNoti
         const val EXTRA_PAYLOAD = "payload"
         private val TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm")
 
-        private fun keyUri(key: String): Uri = Uri.parse("focusdeck://reminder/" + Uri.encode(key))
+        internal fun keyUri(key: String): Uri = Uri.parse("focusdeck://reminder/" + Uri.encode(key))
 
         fun alarmIntent(context: Context, payload: AlarmPayload): Intent =
             Intent(context, AlarmReceiver::class.java)
