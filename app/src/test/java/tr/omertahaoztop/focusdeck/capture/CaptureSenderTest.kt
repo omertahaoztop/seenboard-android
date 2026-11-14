@@ -177,6 +177,25 @@ class CaptureSenderTest {
     }
 
     @Test
+    fun sentNotesSignalOncePerSubmitAndOncePerDrain() = runBlocking {
+        val q = queue()
+        val calls = mutableListOf<Call>()
+        val api = fakeApi(calls, ApiResult.Ok(ok), uncertain, ApiResult.Ok(ok), ApiResult.Ok(ok), uncertain, uncertain)
+        var signals = 0
+        val s = CaptureSender(q, onSent = { signals++ }) { api to "p" }
+        s.submit("a", OffsetDateTime.now(), "en")
+        assertEquals(1, signals)
+        s.submit("b", OffsetDateTime.now(), "en")
+        q.add("c", OffsetDateTime.now(), "en")
+        assertEquals(1, signals)
+        assertEquals(false, s.drain())
+        assertEquals(2, signals)
+        s.submit("d", OffsetDateTime.now(), "en")
+        assertEquals(true, s.drain())
+        assertEquals(2, signals)
+    }
+
+    @Test
     fun deviceLangMapsLocale() {
         assertEquals("tr", deviceLang(java.util.Locale.forLanguageTag("tr-TR")))
         assertEquals("en", deviceLang(java.util.Locale.GERMANY))

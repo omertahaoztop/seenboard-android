@@ -3,6 +3,7 @@ package tr.omertahaoztop.focusdeck
 import android.app.Application
 import android.content.Context
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.work.ExistingWorkPolicy
 import kotlinx.coroutines.flow.first
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -57,7 +58,11 @@ class AppGraph(context: Context) {
         return api to conn.profile
     }
 
-    val captureSender = CaptureSender(captureQueue, ::api)
+    val captureSender = CaptureSender(
+        captureQueue,
+        onSent = { enqueueReminderSync(appContext, periodic = false) },
+        api = ::api,
+    )
 
     private val alarms = AndroidAlarms(appContext)
     val reminderSync = ReminderSync(::api, reminderStore, alarms, alarms, Instant::now)
@@ -80,8 +85,8 @@ class FocusdeckApp : Application(), CaptureHost, ReminderHost {
     }
 }
 
-/** Notes queued and reminders missed while there was no usable connection get another go. */
-fun kickSyncAfterSetup(context: Context) {
-    enqueueCaptureDrain(context)
+/** Sends queued notes now instead of after a pending backoff, and syncs reminders. */
+fun kickSync(context: Context) {
+    enqueueCaptureDrain(context, ExistingWorkPolicy.REPLACE)
     enqueueReminderSync(context, periodic = false)
 }

@@ -51,6 +51,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        kickSync(this)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -112,7 +117,7 @@ private fun FocusdeckRoot(graph: AppGraph, openItem: Pair<String, String>?) {
             apiFor = { url: HttpUrl, token: String -> HttpFocusdeckApi(url, token) },
             save = { url, token, profile ->
                 graph.settings.saveConnection(url, token, profile)
-                kickSyncAfterSetup(context)
+                kickSync(context)
             },
         )
     }

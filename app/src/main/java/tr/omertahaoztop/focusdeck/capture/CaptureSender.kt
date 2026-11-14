@@ -34,6 +34,8 @@ sealed interface SendOutcome {
 
 class CaptureSender(
     private val queue: CaptureQueue,
+    /** Runs after notes reach the server, since a captured note can carry a reminder. */
+    private val onSent: () -> Unit = {},
     private val api: suspend () -> Pair<FocusdeckApi, String>?,
 ) {
     /** [replacing] names a queued note that the new one supersedes; it is dropped only once the new note is stored. */
@@ -45,6 +47,7 @@ class CaptureSender(
         return when (fateOf(result)) {
             NoteFate.SENT -> {
                 queue.remove(note.id)
+                onSent()
                 SendOutcome.Sent((result as ApiResult.Ok).value)
             }
             NoteFate.KEEP -> SendOutcome.Queued
@@ -62,19 +65,28 @@ class CaptureSender(
         val (client, profile) = api() ?: return false
         val seen = pending.mapTo(HashSet()) { it.id }
         var retry = false
+        var sent = false
+        var auth = false
         for (note in pending) {
             val result = client.capture(profile, CaptureRequest(note.text, note.at, note.lang), note.id)
             when (fateOf(result)) {
-                NoteFate.SENT -> queue.remove(note.id)
+                NoteFate.SENT -> {
+                    queue.remove(note.id)
+                    sent = true
+                }
                 NoteFate.KEEP -> {
                     retry = true
                     if ((result as? ApiResult.Err)?.failure is ApiFailure.Network) break
                 }
                 NoteFate.FAILED -> queue.markFailed(note.id, serverMessage(result))
-                NoteFate.AUTH -> return false
+                NoteFate.AUTH -> {
+                    auth = true
+                    break
+                }
             }
         }
-        return retry || queue.notes.first().any { it.failed == null && it.id !in seen }
+        if (sent) onSent()
+        return !auth && (retry || queue.notes.first().any { it.failed == null && it.id !in seen })
     }
 
     private fun serverMessage(result: ApiResult<*>): String =

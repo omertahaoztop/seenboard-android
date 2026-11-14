@@ -34,7 +34,7 @@ import tr.omertahaoztop.focusdeck.AppGraph
 import tr.omertahaoztop.focusdeck.BuildConfig
 import tr.omertahaoztop.focusdeck.R
 import tr.omertahaoztop.focusdeck.api.ApiResult
-import tr.omertahaoztop.focusdeck.kickSyncAfterSetup
+import tr.omertahaoztop.focusdeck.kickSync
 import tr.omertahaoztop.focusdeck.ui.errorText
 
 @Composable
@@ -108,7 +108,7 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onChangeConnection: () -
                             graph.settings.saveConnection(conn.url, conn.token, name)
                             profile = name
                             profiles = null
-                            kickSyncAfterSetup(context)
+                            kickSync(context)
                         }
                     },
                 ) { Text(name) }
