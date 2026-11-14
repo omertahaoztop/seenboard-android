@@ -1,16 +1,25 @@
 package tr.omertahaoztop.focusdeck.ui
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
 import tr.omertahaoztop.focusdeck.AppGraph
-import tr.omertahaoztop.focusdeck.R
+import tr.omertahaoztop.focusdeck.api.FocusdeckApi
+import tr.omertahaoztop.focusdeck.board.BoardViewModel
+import tr.omertahaoztop.focusdeck.settings.UiPrefs
+import tr.omertahaoztop.focusdeck.ui.board.BoardActions
+import tr.omertahaoztop.focusdeck.ui.board.BoardScreen
+
+private sealed interface Connection {
+    data object Loading : Connection
+    data object Missing : Connection
+    data class Ready(val api: FocusdeckApi, val profile: String) : Connection
+}
 
 @Composable
 fun BoardHost(
@@ -19,10 +28,28 @@ fun BoardHost(
     onSettings: () -> Unit,
     onAuthLost: () -> Unit,
 ) {
-    Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-        Column {
-            Text(stringResource(R.string.board_placeholder))
-            TextButton(onClick = onSettings) { Text(stringResource(R.string.open_settings)) }
+    val connection by produceState<Connection>(Connection.Loading, graph) {
+        value = graph.api()?.let { (api, profile) -> Connection.Ready(api, profile) } ?: Connection.Missing
+    }
+    val ui by graph.settings.ui.collectAsState(UiPrefs(null, emptyMap(), false))
+    val scope = rememberCoroutineScope()
+
+    when (val c = connection) {
+        Connection.Loading -> Unit
+        Connection.Missing -> LaunchedEffect(Unit) { onAuthLost() }
+        is Connection.Ready -> {
+            val vm = viewModel<BoardViewModel>(key = c.profile) { BoardViewModel(c.api, c.profile) }
+            BoardScreen(
+                vm = vm,
+                ui = ui,
+                actions = BoardActions(
+                    onSettings = onSettings,
+                    onTab = { scope.launch { graph.settings.setSelectedTab(it) } },
+                    onCollapse = { id, collapsed -> scope.launch { graph.settings.setCollapsed(id, collapsed) } },
+                    onAuthLost = onAuthLost,
+                ),
+                openItem = openItem,
+            )
         }
     }
 }
