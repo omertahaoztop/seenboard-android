@@ -3,6 +3,7 @@ package tr.omertahaoztop.focusdeck
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.w3c.dom.Element
@@ -43,6 +44,13 @@ class StringsParityTest {
                 item.getAttribute("quantity")
             }
             assertTrue("$name has no 'other' quantity", "other" in quantities)
+        }
+    }
+
+    @Test
+    fun turkishCopySaysTokenNotJeton() {
+        load("values-tr", "string").values.forEach {
+            assertFalse(it.getAttribute("name"), it.textContent.contains("jeton", ignoreCase = true))
         }
     }
 }

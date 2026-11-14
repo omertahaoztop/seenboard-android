@@ -4,12 +4,12 @@
     <string name="reminders_channel_name">Hatırlatıcılar</string>
     <string name="setup_title">focusdeck\'e bağlan</string>
     <string name="setup_url_label">Sunucu adresi</string>
-    <string name="setup_token_label">Jeton</string>
+    <string name="setup_token_label">Token</string>
     <string name="setup_connect">Bağlan</string>
     <string name="setup_connecting">Bağlanılıyor…</string>
     <string name="setup_error_url">Bu geçerli bir adres değil.</string>
     <string name="setup_error_http">Düz http\'ye izin verilmez. https adresi kullanın.</string>
-    <string name="setup_error_token">Bir jeton girin. Yalnızca görünür ASCII karakterler olabilir.</string>
+    <string name="setup_error_token">Bir token girin. Yalnızca görünür ASCII karakterler olabilir.</string>
     <string name="setup_error_no_profiles">Sunucuda profil yok.</string>
     <string name="setup_error_save">Bağlantı bu cihaza kaydedilemedi.</string>
     <string name="profile_pick_title">Profil seçin</string>
@@ -19,7 +19,7 @@
     <string name="settings_back">Geri</string>
     <string name="settings_server">Sunucu</string>
     <string name="settings_no_connection">Bağlantı yok</string>
-    <string name="settings_change_connection">Adresi veya jetonu değiştir</string>
+    <string name="settings_change_connection">Adresi veya token\'ı değiştir</string>
     <string name="settings_profile">Profil</string>
     <string name="settings_change_profile">Profili değiştir</string>
     <string name="settings_profile_loading">Profiller yükleniyor…</string>
@@ -32,7 +32,7 @@
     <string name="error_connect">Sunucuya bağlanılamadı.</string>
     <string name="error_tls">Güvenli bağlantı kurulamadı. Sertifikayı kontrol edin.</string>
     <string name="error_timeout">Sunucu zamanında yanıt vermedi. İstek uygulanmış olabilir.</string>
-    <string name="error_unauthorized">Jeton reddedildi.</string>
+    <string name="error_unauthorized">Token reddedildi.</string>
     <string name="error_forbidden">Bu ağdan erişim yok.</string>
     <string name="error_generic">Sunucu bir hata döndürdü.</string>
     <string name="board_refresh">Yenile</string>
