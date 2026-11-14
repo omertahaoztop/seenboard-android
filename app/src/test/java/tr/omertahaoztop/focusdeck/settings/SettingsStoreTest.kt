@@ -1,6 +1,15 @@
 package tr.omertahaoztop.focusdeck.settings
 
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import org.junit.After
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -29,9 +38,19 @@ class SettingsStoreTest {
 
     private fun file() = File(tmp.root, "settings.preferences_pb")
 
-    private fun store(cipher: TokenCipher = ReversingCipher()): SettingsStore {
-        val ds = PreferenceDataStoreFactory.create(produceFile = { file() })
-        return SettingsStore(ds, cipher)
+    private val scopes = mutableListOf<CoroutineScope>()
+
+    private fun dataStore(): DataStore<Preferences> {
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        scopes += scope
+        return PreferenceDataStoreFactory.create(scope = scope, produceFile = { file() })
+    }
+
+    private fun store(cipher: TokenCipher = ReversingCipher()) = SettingsStore(dataStore(), cipher)
+
+    @After
+    fun closeScopes() {
+        scopes.forEach { it.cancel() }
     }
 
     @Test
@@ -60,9 +79,14 @@ class SettingsStoreTest {
     fun tokenIsNotStoredInPlainText() = runTest {
         val s = store()
         s.saveConnection(url, "t0k", "work")
-        s.connection.first()
+        s.setSelectedTab("today")
+        s.setCollapsed("b1", true)
+        s.setNotificationAsked()
         val bytes = String(file().readBytes(), Charsets.ISO_8859_1)
         assertFalse(bytes.contains("t0k"))
+        for (key in listOf("url", "token_enc", "profile", "tab", "collapsed_b1", "notification_asked")) {
+            assertTrue("missing key $key", bytes.contains(key))
+        }
     }
 
     @Test
@@ -71,6 +95,16 @@ class SettingsStoreTest {
         val s = store(cipher)
         s.saveConnection(url, "t0k", "work")
         cipher.failDecrypt = true
+        assertNull(s.connection.first())
+        assertEquals(url, s.savedUrl.first())
+    }
+
+    @Test
+    fun corruptBase64GivesNoConnection() = runTest {
+        val ds = dataStore()
+        val s = SettingsStore(ds, ReversingCipher())
+        s.saveConnection(url, "t0k", "work")
+        ds.edit { it[stringPreferencesKey("token_enc")] = "%%%" }
         assertNull(s.connection.first())
         assertEquals(url, s.savedUrl.first())
     }
@@ -86,7 +120,7 @@ class SettingsStoreTest {
 
     @Test
     fun collapsedOverridesPersist() = runTest {
-        val s = store()
+        var s = store()
         assertEquals(UiPrefs(null, emptyMap(), false), s.ui.first())
         s.setCollapsed("b1", true)
         s.setCollapsed("b2", false)
@@ -94,6 +128,8 @@ class SettingsStoreTest {
         s.setCollapsed("b3", true)
         s.setSelectedTab("today")
         s.setNotificationAsked()
+        scopes.forEach { it.cancel() }
+        s = store()
         val ui = s.ui.first()
         assertEquals("today", ui.selectedTab)
         assertEquals(mapOf("b1" to false, "b2" to false, "b3" to true), ui.collapsed)

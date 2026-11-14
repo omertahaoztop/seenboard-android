@@ -43,6 +43,7 @@ class KeystoreTokenCipher(private val alias: String = "focusdeck-token") : Token
 
     private fun existingKey(): SecretKey? = keyStore().getKey(alias, null) as? SecretKey
 
+    @Synchronized
     private fun getOrCreateKey(): SecretKey {
         existingKey()?.let { return it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)

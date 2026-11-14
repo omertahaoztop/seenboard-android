@@ -5,13 +5,19 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.emptyPreferences
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.io.IOException
 import java.util.Base64
 
-data class Connection(val url: HttpUrl, val token: String, val profile: String)
+data class Connection(val url: HttpUrl, val token: String, val profile: String) {
+    override fun toString() = "Connection(url=$url, profile=$profile, token=***)"
+}
 
 data class UiPrefs(
     val selectedTab: String?,
@@ -23,24 +29,29 @@ class SettingsStore(
     private val store: DataStore<Preferences>,
     private val cipher: TokenCipher,
 ) {
-    val connection: Flow<Connection?> = store.data.map { p ->
-        val url = p[URL]?.toHttpUrlOrNull()
-        val enc = p[TOKEN_ENC]
-        val profile = p[PROFILE]
-        if (url == null || enc == null || profile == null) {
-            null
-        } else {
-            val blob = try {
-                Base64.getDecoder().decode(enc)
-            } catch (_: IllegalArgumentException) {
-                null
-            }
-            val token = blob?.let { cipher.decrypt(it) }
-            token?.let { Connection(url, it, profile) }
-        }
+    private val data: Flow<Preferences> = store.data.catch {
+        if (it is IOException) emit(emptyPreferences()) else throw it
     }
 
-    val savedUrl: Flow<HttpUrl?> = store.data.map { it[URL]?.toHttpUrlOrNull() }
+    val connection: Flow<Connection?> = data
+        .map { Triple(it[URL], it[TOKEN_ENC], it[PROFILE]) }
+        .distinctUntilChanged()
+        .map { (rawUrl, enc, profile) ->
+            val url = rawUrl?.toHttpUrlOrNull()
+            if (url == null || enc == null || profile == null) {
+                null
+            } else {
+                val blob = try {
+                    Base64.getDecoder().decode(enc)
+                } catch (_: IllegalArgumentException) {
+                    null
+                }
+                val token = blob?.let { cipher.decrypt(it) }
+                token?.let { Connection(url, it, profile) }
+            }
+        }
+
+    val savedUrl: Flow<HttpUrl?> = data.map { it[URL]?.toHttpUrlOrNull() }
 
     suspend fun saveConnection(url: HttpUrl, token: String, profile: String) {
         val trimmed = token.trim()
@@ -57,7 +68,7 @@ class SettingsStore(
         store.edit { it.remove(TOKEN_ENC) }
     }
 
-    val ui: Flow<UiPrefs> = store.data.map { p ->
+    val ui: Flow<UiPrefs> = data.map { p ->
         val collapsed = buildMap {
             for ((key, value) in p.asMap()) {
                 val name = key.name
