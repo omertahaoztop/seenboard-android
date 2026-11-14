@@ -46,6 +46,7 @@ class ListBoardTest {
     private val collapsed = mutableListOf<Pair<String, Boolean>>()
     private val tabs = mutableListOf<String>()
     private var refreshes = 0
+    private val dones = mutableListOf<Pair<String, String>>()
 
     private fun show(
         state: BoardState = monoPersonalState(),
@@ -58,7 +59,7 @@ class ListBoardTest {
                 actions = BoardActions({}, { tabs += it }, { id, c -> collapsed += id to c }, {}),
                 openItem = openItem,
                 onRefresh = { refreshes++ },
-                onDone = { _, _ -> },
+                onDone = { b, i -> dones += b to i },
             )
         }
     }
@@ -105,6 +106,18 @@ class ListBoardTest {
         rule.waitForIdle()
         rule.onNodeWithText("Kişisel 2").assertIsSelected()
         assertEquals(listOf("Kişisel"), tabs)
+        assertEquals(emptyList<Pair<String, String>>(), dones)
+    }
+
+    @Test
+    fun swipeOnADoneRowMarksItDoneAndKeepsTheTab() {
+        show()
+        rule.onNodeWithText("Item r2").performTouchInput { swipeLeft() }
+        rule.waitForIdle()
+        // SwipeToDismissBox asks confirmValueChange on every move past the threshold; the view model ignores repeats.
+        assertEquals(listOf("r" to "r2"), dones.distinct())
+        rule.onNodeWithText("Mono 3").assertIsSelected()
+        assertEquals(emptyList<String>(), tabs)
     }
 
     @Test
