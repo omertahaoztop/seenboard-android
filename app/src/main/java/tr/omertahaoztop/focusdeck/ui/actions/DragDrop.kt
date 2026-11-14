@@ -112,7 +112,6 @@ class DragState {
 
 class ItemActions(
     val drag: DragState,
-    val boxes: Map<String, BoxState>,
     val profileBoxes: List<BoxView>,
     val onDone: (String, String) -> Unit,
     val onDrop: (String, String, String) -> Unit,

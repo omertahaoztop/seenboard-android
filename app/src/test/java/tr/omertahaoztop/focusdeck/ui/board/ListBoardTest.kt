@@ -1,6 +1,7 @@
 package tr.omertahaoztop.focusdeck.ui.board
 
 import android.app.Application
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -23,6 +24,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import tr.omertahaoztop.focusdeck.api.Item
 import tr.omertahaoztop.focusdeck.api.ApiFailure
 import tr.omertahaoztop.focusdeck.api.ErrorCode
 import tr.omertahaoztop.focusdeck.api.NetworkKind
@@ -225,5 +233,37 @@ class ListBoardTest {
     fun skeletonsWhileProfileLoads() {
         show(BoardState(loadingProfile = true))
         rule.onAllNodesWithTag("skeleton").assertCountEquals(3)
+    }
+
+    @Test
+    fun dueTextCatchesUpWithTheClockOnResume() {
+        var clock = ZonedDateTime.of(2026, 11, 14, 23, 50, 0, 0, ZoneId.of("Europe/Istanbul"))
+        val owner = object : LifecycleOwner {
+            val registry = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
+            override val lifecycle: Lifecycle get() = registry
+        }
+        val state = boardState(box("a", "Mono · A") to listOf(Item("a1", "Kira", due = "2026-11-15")))
+        rule.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                MaterialTheme {
+                    BoardContent(
+                        state = state,
+                        ui = NO_PREFS,
+                        actions = BoardActions({}, {}, { _, _ -> }, {}),
+                        openItem = null,
+                        onRefresh = {},
+                        onDone = { _, _ -> },
+                        clock = { clock },
+                    )
+                }
+            }
+        }
+        rule.onNodeWithText("yarın").assertIsDisplayed()
+        clock = clock.plusMinutes(20)
+        rule.runOnIdle {
+            owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        }
+        rule.onNodeWithText("bugün").assertIsDisplayed()
     }
 }

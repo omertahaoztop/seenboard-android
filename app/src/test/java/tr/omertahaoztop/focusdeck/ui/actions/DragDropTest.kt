@@ -2,7 +2,9 @@ package tr.omertahaoztop.focusdeck.ui.actions
 
 import android.app.Application
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -54,7 +56,10 @@ class DragDropTest {
         ),
     )
 
-    private fun show(api: FocusdeckApi, ui: UiPrefs = UiPrefs(null, emptyMap(), false)) = rule.setContent {
+    private fun show(api: FocusdeckApi, ui: UiPrefs = UiPrefs(null, emptyMap(), false)) = rule.setContent { Board(api, ui) }
+
+    @Composable
+    private fun Board(api: FocusdeckApi, ui: UiPrefs = UiPrefs(null, emptyMap(), false)) {
         MaterialTheme {
             BoardScreen(
                 vm = viewModel<BoardViewModel> { BoardViewModel(api, "main") },
@@ -193,6 +198,21 @@ class DragDropTest {
         rule.onNode(hasText("Bravo") and hasAnyAncestor(isDialog())).performClick()
         rule.waitUntil(5_000) { api.drops.isNotEmpty() }
         assertEquals("b", api.drops.single().first)
+    }
+
+    @Test
+    fun moveDialogSurvivesRecreation() {
+        val api = api()
+        val tester = StateRestorationTester(rule)
+        tester.setContent { Board(api) }
+        rule.waitForText("A one")
+        pickUp("A one")
+        release("A one")
+        rule.onNodeWithText("Taşı…").performClick()
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNode(hasText("Bravo") and hasAnyAncestor(isDialog())).performClick()
+        rule.waitUntil(5_000) { api.drops.isNotEmpty() }
+        assertEquals("b" to "a1", api.drops.single().let { it.first to it.second.item.id })
     }
 
     @Test

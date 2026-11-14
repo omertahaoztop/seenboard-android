@@ -194,26 +194,30 @@ internal fun BoardContent(
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
     undoBar: SnackbarHostState = remember { SnackbarHostState() },
     capture: CaptureUiState? = null,
+    clock: () -> ZonedDateTime = ZonedDateTime::now,
 ) {
     val sizeClass = currentWindowAdaptiveInfo().windowSizeClass
     val grid = useGrid(sizeClass.minWidthDp.toFloat(), sizeClass.minHeightDp.toFloat())
-    val now = remember(state.boxes) { ZonedDateTime.now() }
+    var now by remember { mutableStateOf(clock()) }
+    LaunchedEffect(state.boxes) { now = clock() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { now = clock() }
 
     var detailBox by rememberSaveable { mutableStateOf<String?>(null) }
     var detailItem by rememberSaveable { mutableStateOf<String?>(null) }
-    var moving by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var moving by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
     val drag = remember { DragState() }
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
     val profileBoxes = state.profile?.boxes.orEmpty()
-    val itemActions = ItemActions(
-        drag = drag,
-        boxes = state.boxes,
-        profileBoxes = profileBoxes,
-        onDone = onDone,
-        onDrop = onDrop,
-        onReorder = onReorder,
-        onMove = { b, i -> moving = b to i },
-    )
+    val itemActions = remember(drag, profileBoxes, onDone, onDrop, onReorder) {
+        ItemActions(
+            drag = drag,
+            profileBoxes = profileBoxes,
+            onDone = onDone,
+            onDrop = onDrop,
+            onReorder = onReorder,
+            onMove = { b, i -> moving = b to i },
+        )
+    }
 
     val openHandled by rememberUpdatedState(onOpenItemHandled)
     LaunchedEffect(openItem, state.boxes) {
