@@ -29,7 +29,9 @@ class HttpFocusdeckApiTest {
 
     private fun ok(body: String) = MockResponse().setBody(body).addHeader("Content-Type", "application/json")
 
-    private val itemJson = """{"id":"i","title":"T"}"""
+    private val itemJson = """{"id":"i1","title":"T","subtitle":"s","url":"https://x/y","due":"2026-11-14T17:00:00+03:00",
+        "overdue":true,"source":{"plugin":"p","id":"1"},"description":"d","labels":["a","b"],"from":"f",
+        "links":[{"label":"l","url":"https://z"}]}"""
 
     @Test fun sendsBearerToken() = runBlocking {
         server.enqueue(ok("""{"profiles":["a"]}"""))
@@ -68,15 +70,23 @@ class HttpFocusdeckApiTest {
     }
 
     @Test fun unknownHostIsDns() = runBlocking {
-        val r = HttpFocusdeckApi(okhttp3.HttpUrl.Builder().scheme("http").host("nonexistent.invalid").build(), "t0k")
+        val dns = okhttp3.Dns { throw java.net.UnknownHostException("x") }
+        val client = OkHttpClient.Builder().dns(dns).build()
+        val r = HttpFocusdeckApi(okhttp3.HttpUrl.Builder().scheme("http").host("deck.test").build(), "t0k", client)
             .profiles() as ApiResult.Err
         assertEquals(NetworkKind.DNS, (r.failure as ApiFailure.Network).kind)
     }
 
     @Test fun dropSendsIdempotencyKey() = runBlocking {
         server.enqueue(ok("""{"item":$itemJson}"""))
-        api.drop("p", "b", DropRequest(ApiJson.decodeFromString(itemJson)), "key-1")
+        val item = ApiJson.decodeFromString<Item>(itemJson)
+        api.drop("p", "b", DropRequest(item), "key-1")
         val req = server.takeRequest()
+        val sent = kotlinx.serialization.json.Json.parseToJsonElement(req.body.readUtf8())
+        assertEquals(
+            kotlinx.serialization.json.Json.parseToJsonElement("""{"item":$itemJson}"""),
+            sent,
+        )
         assertEquals("key-1", req.getHeader("Idempotency-Key"))
         assertEquals("/api/v1/profiles/p/boxes/b/drops", req.path)
     }
@@ -114,5 +124,79 @@ class HttpFocusdeckApiTest {
         server.enqueue(ok("{}"))
         api.action("p", "b", ActionRequest("x", "reorder", JsonObject(mapOf("position" to JsonPrimitive(2)))))
         assertEquals("""{"item":"x","action":"reorder","args":{"position":2}}""", server.takeRequest().body.readUtf8())
+    }
+
+    @Test fun failureAfterWriteIsUncertainEvenIfConnectException() = runBlocking {
+        server.enqueue(ok("{}"))
+        val client = OkHttpClient.Builder().addNetworkInterceptor { chain ->
+            chain.proceed(chain.request())
+            throw java.net.ConnectException("retry failed")
+        }.build()
+        val r = HttpFocusdeckApi(server.url("/"), "t0k", client).profiles() as ApiResult.Err
+        assertTrue(r.failure.toString(), r.failure is ApiFailure.Uncertain)
+    }
+
+    @Test fun actionIsNotResentAfterConnectionDrop() = runBlocking {
+        server.enqueue(ok("""{"profiles":[]}"""))
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        server.enqueue(ok("{}"))
+        api.profiles()
+        val r = api.action("p", "b", ActionRequest("x", "done")) as ApiResult.Err
+        assertTrue(r.failure.toString(), r.failure is ApiFailure.Uncertain)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun redirectIsNotFollowed() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", "/elsewhere"))
+        server.enqueue(ok("{}"))
+        val r = api.profiles() as ApiResult.Err
+        assertEquals(ApiFailure.Server(302, null, "HTTP 302"), r.failure)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun redirectNotFollowedForInjectedClient() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(307).addHeader("Location", "/elsewhere"))
+        val injected = OkHttpClient.Builder().followRedirects(true).followSslRedirects(true).build()
+        val r = HttpFocusdeckApi(server.url("/"), "t0k", injected).profiles() as ApiResult.Err
+        assertEquals(ApiFailure.Server(307, null, "HTTP 307"), r.failure)
+    }
+
+    @Test fun invalidTokenIsRejectedWithoutEchoing() {
+        val e = org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            HttpFocusdeckApi(server.url("/"), "bad\ntok\u00e9n")
+        }
+        assertEquals("token has invalid characters", e.message)
+    }
+
+    @Test fun tlsHandshakeFailureBeforeWriteIsTls() = runBlocking {
+        val client = OkHttpClient.Builder().addInterceptor {
+            throw javax.net.ssl.SSLHandshakeException("handshake")
+        }.build()
+        val r = HttpFocusdeckApi(server.url("/"), "t0k", client).profiles() as ApiResult.Err
+        assertEquals(r.failure.toString(), NetworkKind.TLS, (r.failure as ApiFailure.Network).kind)
+    }
+
+    @Test fun connectTimeoutIsNetworkConnect() = runBlocking {
+        val factory = object : javax.net.SocketFactory() {
+            private val d = javax.net.SocketFactory.getDefault()
+            private fun wrap() = object : java.net.Socket() {
+                override fun connect(endpoint: java.net.SocketAddress?, timeout: Int) =
+                    throw java.net.SocketTimeoutException("connect timed out")
+            }
+            override fun createSocket() = wrap()
+            override fun createSocket(host: String?, port: Int) = d.createSocket(host, port)
+            override fun createSocket(host: String?, port: Int, a: java.net.InetAddress?, p: Int) = d.createSocket(host, port, a, p)
+            override fun createSocket(host: java.net.InetAddress?, port: Int) = d.createSocket(host, port)
+            override fun createSocket(host: java.net.InetAddress?, port: Int, a: java.net.InetAddress?, p: Int) = d.createSocket(host, port, a, p)
+        }
+        val client = OkHttpClient.Builder().socketFactory(factory).build()
+        val r = HttpFocusdeckApi(server.url("/"), "t0k", client).profiles() as ApiResult.Err
+        assertEquals(NetworkKind.CONNECT, (r.failure as ApiFailure.Network).kind)
+    }
+
+    @Test fun unknownErrorCodeFallsBack() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":{"code":"WEIRD","message":"x"}}"""))
+        val r = api.profiles() as ApiResult.Err
+        assertEquals(ApiFailure.Server(500, null, "HTTP 500"), r.failure)
     }
 }

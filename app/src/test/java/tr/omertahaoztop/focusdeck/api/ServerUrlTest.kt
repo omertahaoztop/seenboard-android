@@ -31,4 +31,10 @@ class ServerUrlTest {
     @Test fun whitespaceIsTrimmed() {
         assertEquals("https://deck.omertahaoztop.tr/", parseServerUrl("  https://deck.omertahaoztop.tr/ \n", false).getOrThrow().toString())
     }
+
+    @Test fun decoyHostsRejectedEvenWhenLocalAllowed() {
+        for (u in listOf("http://localhost.evil.tr", "http://10.0.2.20", "http://localhost@evil.tr")) {
+            assertEquals(u, UrlProblem.HTTP_NOT_ALLOWED, problem(u, true))
+        }
+    }
 }
