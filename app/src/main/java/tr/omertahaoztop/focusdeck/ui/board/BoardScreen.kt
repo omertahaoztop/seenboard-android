@@ -86,6 +86,7 @@ fun BoardScreen(
     ui: UiPrefs,
     actions: BoardActions,
     openItem: Pair<String, String>?,
+    onOpenItemHandled: () -> Unit = {},
     capture: CaptureHandle? = null,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -156,6 +157,7 @@ fun BoardScreen(
         ui = ui,
         actions = actions,
         openItem = openItem,
+        onOpenItemHandled = onOpenItemHandled,
         onRefresh = vm::refreshAll,
         onDone = vm::requestDone,
         onDrop = vm::drop,
@@ -183,6 +185,7 @@ internal fun BoardContent(
     ui: UiPrefs,
     actions: BoardActions,
     openItem: Pair<String, String>?,
+    onOpenItemHandled: () -> Unit = {},
     onRefresh: () -> Unit,
     onDone: (String, String) -> Unit,
     modifier: Modifier = Modifier,
@@ -198,8 +201,6 @@ internal fun BoardContent(
 
     var detailBox by rememberSaveable { mutableStateOf<String?>(null) }
     var detailItem by rememberSaveable { mutableStateOf<String?>(null) }
-    var handledBox by rememberSaveable { mutableStateOf<String?>(null) }
-    var handledItem by rememberSaveable { mutableStateOf<String?>(null) }
     var moving by remember { mutableStateOf<Pair<String, String>?>(null) }
     val drag = remember { DragState() }
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -214,14 +215,13 @@ internal fun BoardContent(
         onMove = { b, i -> moving = b to i },
     )
 
+    val openHandled by rememberUpdatedState(onOpenItemHandled)
     LaunchedEffect(openItem, state.boxes) {
         val target = openItem ?: return@LaunchedEffect
-        if (target.first == handledBox && target.second == handledItem) return@LaunchedEffect
         if (state.boxes[target.first]?.items?.any { it.id == target.second } == true) {
-            handledBox = target.first
-            handledItem = target.second
             detailBox = target.first
             detailItem = target.second
+            openHandled()
         }
     }
 

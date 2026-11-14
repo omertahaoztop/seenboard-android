@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
         val graph = (application as FocusdeckApp).graph
         setContent {
             FocusdeckTheme {
-                FocusdeckRoot(graph, openItem)
+                FocusdeckRoot(graph, openItem) { openItem = null }
             }
         }
     }
@@ -88,7 +88,7 @@ private val ScreenSaver = Saver<Screen?, String>(
 )
 
 @Composable
-private fun FocusdeckRoot(graph: AppGraph, openItem: Pair<String, String>?) {
+private fun FocusdeckRoot(graph: AppGraph, openItem: Pair<String, String>?, onOpenItemHandled: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var screen by rememberSaveable(stateSaver = ScreenSaver) { mutableStateOf<Screen?>(null) }
@@ -149,6 +149,7 @@ private fun FocusdeckRoot(graph: AppGraph, openItem: Pair<String, String>?) {
         Screen.Board -> BoardHost(
             graph = graph,
             openItem = openItem,
+            onOpenItemHandled = onOpenItemHandled,
             onSettings = { screen = Screen.Settings },
             onAuthLost = onAuthLost,
         )

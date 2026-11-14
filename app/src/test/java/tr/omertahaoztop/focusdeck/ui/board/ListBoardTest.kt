@@ -1,6 +1,9 @@
 package tr.omertahaoztop.focusdeck.ui.board
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsDisplayed
@@ -166,11 +169,54 @@ class ListBoardTest {
         rule.onNodeWithText("HTTP 500").assertDoesNotExist()
     }
 
+    private var open by mutableStateOf<Pair<String, String>?>(null)
+    private var onBoard by mutableStateOf(true)
+    private var handled = 0
+
+    private fun showWithOpenItem(target: Pair<String, String>) {
+        open = target
+        rule.setContent {
+            MaterialTheme {
+                if (onBoard) {
+                    BoardContent(
+                        state = monoPersonalState(),
+                        ui = NO_PREFS,
+                        actions = BoardActions({}, {}, { _, _ -> }, {}),
+                        openItem = open,
+                        onOpenItemHandled = {
+                            handled++
+                            open = null
+                        },
+                        onRefresh = {},
+                        onDone = { _, _ -> },
+                    )
+                }
+            }
+        }
+    }
+
     @Test
-    fun openItemShowsDetailOnceAndStaysClosed() {
-        show(openItem = "r" to "r2")
+    fun openItemIsHandledOnceAndTheSameItemCanOpenAgain() {
+        showWithOpenItem("r" to "r2")
+        rule.onNodeWithText("Bitti").assertIsDisplayed()
+        assertEquals(1, handled)
+        rule.onNodeWithText("Geri").performClick()
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Bitti").assertCountEquals(0)
+        open = "r" to "r2"
+        rule.waitForIdle()
+        rule.onNodeWithText("Bitti").assertIsDisplayed()
+        assertEquals(2, handled)
+    }
+
+    @Test
+    fun returningToTheBoardDoesNotReopenAHandledItem() {
+        showWithOpenItem("r" to "r2")
         rule.onNodeWithText("Bitti").assertIsDisplayed()
         rule.onNodeWithText("Geri").performClick()
+        onBoard = false
+        rule.waitForIdle()
+        onBoard = true
         rule.waitForIdle()
         rule.onAllNodesWithText("Bitti").assertCountEquals(0)
     }

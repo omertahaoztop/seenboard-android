@@ -30,6 +30,7 @@ private sealed interface Connection {
 fun BoardHost(
     graph: AppGraph,
     openItem: Pair<String, String>?,
+    onOpenItemHandled: () -> Unit,
     onSettings: () -> Unit,
     onAuthLost: () -> Unit,
 ) {
@@ -63,6 +64,7 @@ fun BoardHost(
                     onAuthLost = onAuthLost,
                 ),
                 openItem = openItem,
+                onOpenItemHandled = onOpenItemHandled,
                 capture = capture,
             )
         }
