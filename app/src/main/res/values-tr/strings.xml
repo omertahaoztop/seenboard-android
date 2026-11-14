@@ -41,4 +41,31 @@
     <string name="detail_move">Taşı…</string>
     <string name="detail_from">Kimden: %1$s</string>
     <string name="detail_due">Son tarih: %1$s</string>
+    <string name="board_done">Bitti: %1$s</string>
+    <string name="board_undo">Geri al</string>
+    <string name="board_done_failed">“%1$s” bitirilemedi: %2$s</string>
+    <string name="board_done_uncertain">Sonuç belirsiz, öğe hâlâ listede</string>
+    <string name="board_drop_rejected">%1$s bırakma kabul etmiyor</string>
+    <string name="board_retry">Yeniden dene</string>
+    <string name="action_cancel">İptal</string>
+    <string name="action_close">Kapat</string>
+    <string name="move_title">Şuraya taşı…</string>
+    <string name="capture_fab">Not ekle</string>
+    <string name="capture_label">Not</string>
+    <string name="capture_hint">"// açıklama  #etiket  @kimden  yarın 9:00"</string>
+    <string name="capture_send">Ekle</string>
+    <string name="capture_sent">Eklendi: %1$s → %2$s</string>
+    <string name="capture_queued">Kuyruğa alındı</string>
+    <string name="capture_rejected">Sunucu notu reddetti.</string>
+    <string name="failed_notes_title">Gönderilemeyen notlar</string>
+    <string name="note_edit">Düzenle</string>
+    <string name="note_delete">Sil</string>
+    <plurals name="queue_waiting">
+        <item quantity="one">%1$d not gönderilmeyi bekliyor</item>
+        <item quantity="other">%1$d not gönderilmeyi bekliyor</item>
+    </plurals>
+    <plurals name="queue_failed">
+        <item quantity="one">%1$d not gönderilemedi</item>
+        <item quantity="other">%1$d not gönderilemedi</item>
+    </plurals>
 </resources>

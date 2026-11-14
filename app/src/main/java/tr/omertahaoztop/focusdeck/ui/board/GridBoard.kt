@@ -27,6 +27,11 @@ import java.time.ZonedDateTime
 import tr.omertahaoztop.focusdeck.api.Item
 import tr.omertahaoztop.focusdeck.api.ProfileView
 import tr.omertahaoztop.focusdeck.board.BoxState
+import tr.omertahaoztop.focusdeck.ui.actions.ActionableRow
+import tr.omertahaoztop.focusdeck.ui.actions.DropMarkers
+import tr.omertahaoztop.focusdeck.ui.actions.ItemActions
+import tr.omertahaoztop.focusdeck.ui.actions.boxDropTarget
+import tr.omertahaoztop.focusdeck.ui.actions.dropFrame
 import tr.omertahaoztop.focusdeck.board.gridSpec
 import tr.omertahaoztop.focusdeck.board.rowHeightDp
 
@@ -39,6 +44,7 @@ internal fun GridBoard(
     now: ZonedDateTime,
     onItem: (String, Item) -> Unit,
     modifier: Modifier = Modifier,
+    itemActions: ItemActions? = null,
 ) {
     val placed = profile.boxes
     if (placed.isEmpty()) return
@@ -51,7 +57,7 @@ internal fun GridBoard(
                 placed.forEach { b ->
                     key(b.id) {
                         val state = boxes[b.id] ?: BoxState(b)
-                        GridBox(state, now, onItem, Modifier.testTag("box-${b.id}"))
+                        GridBox(state, now, onItem, itemActions, Modifier.testTag("box-${b.id}"))
                     }
                 }
             },
@@ -85,11 +91,12 @@ internal fun GridBoard(
 }
 
 @Composable
-private fun GridBox(state: BoxState, now: ZonedDateTime, onItem: (String, Item) -> Unit, modifier: Modifier) {
+private fun GridBox(state: BoxState, now: ZonedDateTime, onItem: (String, Item) -> Unit, itemActions: ItemActions?, modifier: Modifier) {
     val box = state.box
     val listState = rememberSaveable(box.id, saver = LazyListState.Saver) { LazyListState() }
+    val dragModifier = if (itemActions == null) Modifier else Modifier.boxDropTarget(itemActions.drag, box.id).dropFrame(itemActions.drag, box)
     Surface(
-        modifier.padding(4.dp),
+        modifier.padding(4.dp).then(dragModifier),
         shape = MaterialTheme.shapes.medium,
         tonalElevation = 2.dp,
     ) {
@@ -100,12 +107,19 @@ private fun GridBox(state: BoxState, now: ZonedDateTime, onItem: (String, Item) 
             ) {
                 Text(box.title, style = MaterialTheme.typography.titleSmall)
                 Counts(state.visibleCount(), state.overdueCount())
+                if (itemActions != null) DropMarkers(itemActions.drag, box)
             }
             if (box.describe != null) {
                 val faded = if (state.stale) Modifier.alpha(0.5f) else Modifier
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState) {
                     items(state.items.filter { it.id !in state.hidden }, key = { it.id }) { item ->
-                        ItemRow(item, now, faded.clickable { onItem(box.id, item) })
+                        if (itemActions == null) {
+                            ItemRow(item, now, faded.clickable { onItem(box.id, item) })
+                        } else {
+                            ActionableRow(state, item, itemActions, onClick = { onItem(box.id, item) }) {
+                                ItemRow(item, now, faded)
+                            }
+                        }
                     }
                 }
             }
