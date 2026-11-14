@@ -23,6 +23,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +91,7 @@ fun BoardScreen(
     val latest by rememberUpdatedState(state)
     LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.start() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.stop() }
+    DisposableEffect(vm) { onDispose { vm.stop() } }
     LaunchedEffect(vm) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             vm.authLost.collect { actions.onAuthLost() }
