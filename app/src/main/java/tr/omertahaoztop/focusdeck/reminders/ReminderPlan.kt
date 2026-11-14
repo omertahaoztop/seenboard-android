@@ -12,13 +12,13 @@ data class ReminderPlan(
     val notifyNow: List<BoxReminder>,
     val schedule: List<BoxReminder>,
     val cancel: Set<String>,
-    val scheduleMillis: Map<String, Long> = emptyMap(),
+    val scheduleMillis: Map<String, Long>,
 )
 
 fun reminderKey(r: BoxReminder): String = "${r.boxId}\u0000${r.item.id}\u0000${r.at}"
 
-fun reminderInstant(r: BoxReminder): Instant? = try {
-    OffsetDateTime.parse(r.at).toInstant()
+fun reminderInstant(at: String): Instant? = try {
+    OffsetDateTime.parse(at).toInstant()
 } catch (_: DateTimeParseException) {
     null
 }
@@ -35,7 +35,7 @@ fun planReminders(
     val scheduleMillis = HashMap<String, Long>()
     for (r in reminders) {
         if (reminderKey(r) in shown) continue
-        val at = reminderInstant(r) ?: continue
+        val at = reminderInstant(r.at) ?: continue
         when {
             !at.isAfter(now) -> notifyNow += r
             !at.isAfter(horizon) -> {

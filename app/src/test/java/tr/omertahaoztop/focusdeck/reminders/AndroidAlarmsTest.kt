@@ -50,4 +50,16 @@ class AndroidAlarmsTest {
         AndroidAlarms(ctx).schedule(payload, 1_000L)
         assertEquals(ShadowAlarmManager.WINDOW_EXACT, shadow.scheduledAlarms.single().windowLengthMs)
     }
+
+    @Test
+    fun cancelOneKeyKeepsTheOther() {
+        val other = payload.copy(key = "b\u0000j\u0000at", itemId = "j")
+        val alarms = AndroidAlarms(ctx)
+        alarms.schedule(payload, 1_000L)
+        alarms.schedule(other, 2_000L)
+        assertEquals(2, shadow.scheduledAlarms.size)
+        alarms.cancel(payload.key)
+        assertEquals(1, shadow.scheduledAlarms.size)
+        assertEquals(2_000L, shadow.scheduledAlarms.single().triggerAtMs)
+    }
 }

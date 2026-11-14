@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -105,5 +106,39 @@ class AlarmReceiverTest {
         val app = ApplicationProvider.getApplicationContext<TestReminderApp>()
         runBlocking { AlarmReceiver().handle(app, Intent()) }
         assertTrue(runBlocking { app.reminderStore.state() }.shown.isEmpty())
+    }
+
+    @Test
+    fun handleIsNotBlockedBySyncStuckInFetch() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<TestReminderApp>()
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val api = object : tr.omertahaoztop.focusdeck.api.FocusdeckApi {
+            override suspend fun reminders(p: String, since: java.time.OffsetDateTime):
+                tr.omertahaoztop.focusdeck.api.ApiResult<tr.omertahaoztop.focusdeck.api.RemindersResponse> {
+                gate.await()
+                return tr.omertahaoztop.focusdeck.api.ApiResult.Ok(
+                    tr.omertahaoztop.focusdeck.api.RemindersResponse(emptyList()),
+                )
+            }
+            override suspend fun profiles() = error("unused")
+            override suspend fun profile(p: String) = error("unused")
+            override suspend fun items(p: String, box: String) = error("unused")
+            override suspend fun action(p: String, box: String, req: tr.omertahaoztop.focusdeck.api.ActionRequest) = error("unused")
+            override suspend fun drop(p: String, box: String, req: tr.omertahaoztop.focusdeck.api.DropRequest, key: String) = error("unused")
+            override suspend fun capture(p: String, req: tr.omertahaoztop.focusdeck.api.CaptureRequest, key: String) = error("unused")
+        }
+        val alarms = AndroidAlarms(app)
+        val sync = ReminderSync({ api to "p" }, app.reminderStore, alarms, alarms) { java.time.Instant.now() }
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch { sync.run() }
+        kotlinx.coroutines.delay(100)
+        kotlinx.coroutines.withTimeout(5_000) {
+            AlarmReceiver().handle(app, AndroidAlarms.alarmIntent(app, payload))
+        }
+        val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        assertEquals(1, shadowOf(nm).allNotifications.size)
+        assertFalse(job.isCompleted)
+        gate.complete(Unit)
+        job.join()
     }
 }

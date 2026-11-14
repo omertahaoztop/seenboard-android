@@ -35,9 +35,9 @@ class AlarmReceiver : BroadcastReceiver() {
         }
         val store = (context.applicationContext as ReminderHost).reminderStore
         reminderMutex.withLock {
-            if (payload.key in store.state().shown) return
-            AndroidAlarms(context).show(payload)
             try {
+                if (payload.key in store.state().shown) return
+                AndroidAlarms(context).show(payload)
                 store.markShown(payload.key, System.currentTimeMillis())
             } catch (_: IOException) {
             }
@@ -69,14 +69,12 @@ class SyncTriggerReceiver : BroadcastReceiver() {
 }
 
 internal suspend fun rearmScheduled(store: ReminderStore, alarms: AlarmScheduler, now: Instant) {
-    val state = store.state()
-    for (payload in state.scheduled.values) {
-        if (payload.key in state.shown) continue
-        val at = try {
-            java.time.OffsetDateTime.parse(payload.at).toInstant()
-        } catch (_: java.time.format.DateTimeParseException) {
-            continue
+    reminderMutex.withLock {
+        val state = store.state()
+        for (payload in state.scheduled.values) {
+            if (payload.key in state.shown) continue
+            val at = reminderInstant(payload.at) ?: continue
+            if (at.isAfter(now)) alarms.schedule(payload, at.toEpochMilli())
         }
-        if (at.isAfter(now)) alarms.schedule(payload, at.toEpochMilli())
     }
 }

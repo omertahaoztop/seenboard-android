@@ -30,9 +30,7 @@ class ReminderSync(
     private val now: () -> Instant,
 ) {
     /** True when nothing needs a retry; false when the server call failed. */
-    suspend fun run(): Boolean = reminderMutex.withLock { runLocked() }
-
-    private suspend fun runLocked(): Boolean {
+    suspend fun run(): Boolean {
         val (api, profile) = connection() ?: return true
         val at = now()
         val since = at.minus(LOOKBACK).atOffset(ZoneOffset.UTC)
@@ -40,10 +38,7 @@ class ReminderSync(
             is ApiResult.Ok -> res.value.reminders
             is ApiResult.Err -> return false
         }
-        val state = store.state()
-        val plan = planReminders(reminders, state.shown.keys, state.scheduled.keys, at)
-
-        val titles = if (plan.notifyNow.isEmpty() && plan.schedule.isEmpty()) {
+        val titles = if (reminders.isEmpty()) {
             emptyMap()
         } else {
             when (val p = api.profile(profile)) {
@@ -51,6 +46,13 @@ class ReminderSync(
                 is ApiResult.Err -> emptyMap()
             }
         }
+        reminderMutex.withLock { apply(reminders, titles, at) }
+        return true
+    }
+
+    private suspend fun apply(reminders: List<BoxReminder>, titles: Map<String, String>, at: Instant) {
+        val state = store.state()
+        val plan = planReminders(reminders, state.shown.keys, state.scheduled.keys, at)
         fun payload(r: BoxReminder) = AlarmPayload(
             key = reminderKey(r),
             boxId = r.boxId,
@@ -73,6 +75,5 @@ class ReminderSync(
             notifier.show(p)
             store.markShown(p.key, at.toEpochMilli())
         }
-        return true
     }
 }
