@@ -13,6 +13,8 @@ import tr.omertahaoztop.focusdeck.api.UrlProblemException
 import tr.omertahaoztop.focusdeck.api.parseServerUrl
 import tr.omertahaoztop.focusdeck.ui.Screen
 import tr.omertahaoztop.focusdeck.ui.errorText
+import java.io.IOException
+import java.security.GeneralSecurityException
 
 data class SetupState(val busy: Boolean = false, @StringRes val error: Int? = null)
 
@@ -74,12 +76,18 @@ class SetupViewModel(
         return finish(url, token, profile)
     }
 
-    private suspend fun finish(url: HttpUrl, token: String, profile: String): Screen {
-        try {
+    private suspend fun finish(url: HttpUrl, token: String, profile: String): Screen? {
+        val error = try {
             save(url, token, profile)
+            null
+        } catch (_: GeneralSecurityException) {
+            R.string.setup_error_save
+        } catch (_: IOException) {
+            R.string.setup_error_save
         } finally {
             _state.value = SetupState()
         }
+        if (error != null) return fail(error)
         pending = null
         return Screen.Board
     }

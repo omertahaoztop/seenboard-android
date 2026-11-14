@@ -94,12 +94,15 @@ fun SetupForm(
 }
 
 @Composable
-fun ProfilePickScreen(pick: Screen.ProfilePick, onPick: (String) -> Unit) {
+fun ProfilePickScreen(pick: Screen.ProfilePick, @StringRes error: Int?, onPick: (String) -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(stringResource(R.string.profile_pick_title), style = MaterialTheme.typography.headlineMedium)
+        if (error != null) {
+            Text(stringResource(error), color = MaterialTheme.colorScheme.error)
+        }
         pick.profiles.forEach { name ->
             TextButton(onClick = { onPick(name) }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (name == pick.default) stringResource(R.string.profile_pick_default, name) else name)

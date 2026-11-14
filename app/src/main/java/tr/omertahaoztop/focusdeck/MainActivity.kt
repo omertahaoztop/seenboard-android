@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import tr.omertahaoztop.focusdeck.ui.FocusdeckTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -132,8 +133,11 @@ private fun FocusdeckRoot(graph: AppGraph, openItem: Pair<String, String>?) {
                 SetupScreen(savedUrl.orEmpty(), setupModel) { screen = it }
             }
         }
-        is Screen.ProfilePick -> ProfilePickScreen(s) { name ->
-            scope.launch { setupModel.pick(name)?.let { screen = it } }
+        is Screen.ProfilePick -> {
+            val setupState by setupModel.state.collectAsState()
+            ProfilePickScreen(s, setupState.error) { name ->
+                scope.launch { setupModel.pick(name)?.let { screen = it } }
+            }
         }
         Screen.Board -> BoardHost(
             graph = graph,

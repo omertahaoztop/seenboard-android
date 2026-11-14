@@ -11,6 +11,7 @@
     <string name="setup_error_http">Plain http is not allowed. Use an https address.</string>
     <string name="setup_error_token">Enter a token. It may only contain visible ASCII characters.</string>
     <string name="setup_error_no_profiles">The server has no profiles.</string>
+    <string name="setup_error_save">Couldn’t save the connection on this device.</string>
     <string name="profile_pick_title">Choose a profile</string>
     <string name="profile_pick_default">%1$s (default)</string>
     <string name="open_settings">Settings</string>

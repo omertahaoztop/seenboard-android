@@ -22,6 +22,8 @@ import tr.omertahaoztop.focusdeck.api.ProfileView
 import tr.omertahaoztop.focusdeck.api.ProfilesResponse
 import tr.omertahaoztop.focusdeck.api.RemindersResponse
 import tr.omertahaoztop.focusdeck.ui.Screen
+import java.io.IOException
+import java.security.GeneralSecurityException
 import java.time.OffsetDateTime
 
 private class FakeApi(private val result: ApiResult<ProfilesResponse>) : FocusdeckApi {
@@ -112,5 +114,24 @@ class SetupViewModelTest {
         val v = vm()
         assertNull(v.connect("https://deck.example/", "tok"))
         assertEquals(R.string.setup_error_no_profiles, v.state.value.error)
+    }
+
+    @Test
+    fun unusableKeyShowsASaveErrorInsteadOfCrashing() = runTest {
+        profiles("work")
+        val v = SetupViewModel(false, { _: HttpUrl, _: String -> api }) { _, _, _ -> throw GeneralSecurityException("key") }
+        assertNull(v.connect("https://deck.example/", "tok"))
+        assertEquals(R.string.setup_error_save, v.state.value.error)
+        assertEquals(false, v.state.value.busy)
+    }
+
+    @Test
+    fun storageFailureAfterPickingShowsASaveError() = runTest {
+        profiles("a", "b")
+        val v = SetupViewModel(false, { _: HttpUrl, _: String -> api }) { _, _, _ -> throw IOException("disk") }
+        v.connect("https://deck.example/", "tok")
+        assertNull(v.pick("a"))
+        assertEquals(R.string.setup_error_save, v.state.value.error)
+        assertEquals(false, v.state.value.busy)
     }
 }

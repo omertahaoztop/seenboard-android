@@ -2,6 +2,7 @@ package tr.omertahaoztop.focusdeck.settings
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -16,7 +17,16 @@ interface TokenCipher {
 }
 
 class KeystoreTokenCipher(private val alias: String = "focusdeck-token") : TokenCipher {
-    override fun encrypt(plain: String): ByteArray {
+    @Synchronized
+    override fun encrypt(plain: String): ByteArray = try {
+        seal(plain)
+    } catch (_: GeneralSecurityException) {
+        // A key the platform invalidated never recovers, so replace it rather than fail every save.
+        keyStore().deleteEntry(alias)
+        seal(plain)
+    }
+
+    private fun seal(plain: String): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         return cipher.iv + cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
