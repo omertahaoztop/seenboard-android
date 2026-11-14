@@ -2,9 +2,11 @@ package tr.omertahaoztop.focusdeck.capture
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -25,22 +27,25 @@ class CaptureSenderTest {
     @get:Rule val tmp = TemporaryFolder()
 
     private val ok = CaptureResponse("b", Item(id = "i", title = "t"))
+    private val uncertain = ApiResult.Err(ApiFailure.Uncertain("u"))
     private fun server(status: Int, code: ErrorCode?) =
         ApiResult.Err(ApiFailure.Server(status, code, "msg"))
 
     private class Call(val key: String, val req: CaptureRequest)
 
-    private fun fakeApi(calls: MutableList<Call>, answers: ArrayDeque<ApiResult<CaptureResponse>>): FocusdeckApi =
-        Proxy.newProxyInstance(FocusdeckApi::class.java.classLoader, arrayOf(FocusdeckApi::class.java)) { _, m, args ->
+    private fun fakeApi(calls: MutableList<Call>, vararg answers: ApiResult<CaptureResponse>): FocusdeckApi {
+        val queue = ArrayDeque(answers.toList())
+        return Proxy.newProxyInstance(FocusdeckApi::class.java.classLoader, arrayOf(FocusdeckApi::class.java)) { _, m, args ->
             check(m.name == "capture") { "unexpected ${m.name}" }
             calls += Call(args[2] as String, args[1] as CaptureRequest)
-            answers.removeFirst()
+            queue.removeFirst()
         } as FocusdeckApi
+    }
 
     private fun queue() = CaptureQueue(createCaptureQueueStore(File(tmp.root, "q.json"), CoroutineScope(Job())))
 
     private fun sender(q: CaptureQueue, calls: MutableList<Call>, vararg answers: ApiResult<CaptureResponse>) =
-        fakeApi(calls, ArrayDeque(answers.toList())).let { api -> CaptureSender(q) { api to "p" } }
+        fakeApi(calls, *answers).let { api -> CaptureSender(q) { api to "p" } }
 
     @Test
     fun fateTable() {
@@ -49,34 +54,41 @@ class CaptureSenderTest {
             assertEquals(it.name, NoteFate.FAILED, fateOf(server(400, it)))
         }
         assertEquals(NoteFate.AUTH, fateOf(server(401, ErrorCode.UNAUTHORIZED)))
+        assertEquals(NoteFate.AUTH, fateOf(server(401, null)))
         listOf(ErrorCode.IN_PROGRESS, ErrorCode.PLUGIN, ErrorCode.INTERNAL).forEach {
             assertEquals(it.name, NoteFate.KEEP, fateOf(server(500, it)))
         }
         assertEquals(NoteFate.KEEP, fateOf(server(503, null)))
         assertEquals(NoteFate.KEEP, fateOf(server(403, null)))
         assertEquals(NoteFate.KEEP, fateOf(ApiResult.Err(ApiFailure.Network(NetworkKind.DNS, "d"))))
-        assertEquals(NoteFate.KEEP, fateOf(ApiResult.Err(ApiFailure.Uncertain("u"))))
+        assertEquals(NoteFate.KEEP, fateOf(uncertain))
     }
 
     @Test
-    fun retryUsesSameKey() = runBlocking {
-        val q = queue()
+    fun retryUsesSameKeyAcrossRestart() = runBlocking {
+        val file = File(tmp.root, "q.json")
+        val job1 = Job()
+        val q1 = CaptureQueue(createCaptureQueueStore(file, CoroutineScope(job1)))
         val calls = mutableListOf<Call>()
-        val api = fakeApi(calls, ArrayDeque(listOf(ApiResult.Err(ApiFailure.Uncertain("u")), ApiResult.Ok(ok))))
-        val s = CaptureSender(q) { api to "p" }
-        assertEquals(SendOutcome.Queued, s.submit("hi", OffsetDateTime.now(), "en"))
-        assertEquals(false, s.drain())
+        val s1 = CaptureSender(q1) { fakeApi(calls, uncertain) to "p" }
+        assertEquals(SendOutcome.Queued, s1.submit("hi", OffsetDateTime.now(), "en"))
+        val id = q1.notes.first().single().id
+        assertEquals(id, calls[0].key)
+        job1.cancelAndJoin()
+
+        val q2 = CaptureQueue(createCaptureQueueStore(file, CoroutineScope(Job())))
+        val s2 = CaptureSender(q2) { fakeApi(calls, ok.let { ApiResult.Ok(it) }) to "p" }
+        assertEquals(false, s2.drain())
         assertEquals(2, calls.size)
-        assertEquals(calls[0].key, calls[1].key)
+        assertEquals(id, calls[1].key)
         assertEquals(calls[0].req, calls[1].req)
-        assertTrue(q.notes.first().isEmpty())
+        assertTrue(q2.notes.first().isEmpty())
     }
 
     @Test
     fun keepResultAsksForRetry() = runBlocking {
         val q = queue()
-        val calls = mutableListOf<Call>()
-        val s = sender(q, calls, ApiResult.Err(ApiFailure.Uncertain("u")), ApiResult.Err(ApiFailure.Uncertain("u")))
+        val s = sender(q, mutableListOf(), uncertain, uncertain)
         s.submit("hi", OffsetDateTime.now(), "en")
         assertTrue(s.drain())
         assertEquals(1, q.notes.first().size)
@@ -94,7 +106,7 @@ class CaptureSenderTest {
     fun backgroundRejectMarksFailed() = runBlocking {
         val q = queue()
         val calls = mutableListOf<Call>()
-        val s = sender(q, calls, ApiResult.Err(ApiFailure.Uncertain("u")), server(400, ErrorCode.UNSUPPORTED))
+        val s = sender(q, calls, uncertain, server(400, ErrorCode.UNSUPPORTED))
         s.submit("hi", OffsetDateTime.now(), "en")
         assertEquals(false, s.drain())
         assertEquals("msg", q.notes.first().single().failed)
@@ -108,7 +120,53 @@ class CaptureSenderTest {
         val s = sender(q, mutableListOf(), server(401, ErrorCode.UNAUTHORIZED))
         assertEquals(SendOutcome.AuthLost, s.submit("hi", OffsetDateTime.now(), "en"))
         assertEquals(1, q.notes.first().size)
-        assertEquals(null, q.notes.first().single().failed)
+        assertNull(q.notes.first().single().failed)
+    }
+
+    @Test
+    fun drainStopsOnAuth() = runBlocking {
+        val q = queue()
+        q.add("a", OffsetDateTime.now(), "en")
+        q.add("b", OffsetDateTime.now(), "en")
+        val calls = mutableListOf<Call>()
+        val s = sender(q, calls, server(401, null))
+        assertEquals(false, s.drain())
+        assertEquals(1, calls.size)
+        val left = q.notes.first()
+        assertEquals(2, left.size)
+        assertTrue(left.all { it.failed == null })
+    }
+
+    @Test
+    fun drainWithoutConnectionKeepsNotes() = runBlocking {
+        val q = queue()
+        q.add("a", OffsetDateTime.now(), "en")
+        assertEquals(false, CaptureSender(q) { null }.drain())
+        assertEquals(1, q.notes.first().size)
+    }
+
+    @Test
+    fun drainStopsOnNetworkFailureAndRetries() = runBlocking {
+        val q = queue()
+        q.add("a", OffsetDateTime.now(), "en")
+        q.add("b", OffsetDateTime.now(), "en")
+        val calls = mutableListOf<Call>()
+        val s = sender(q, calls, ApiResult.Err(ApiFailure.Network(NetworkKind.CONNECT, "c")))
+        assertTrue(s.drain())
+        assertEquals(1, calls.size)
+        assertEquals(2, q.notes.first().size)
+    }
+
+    @Test
+    fun noteAddedDuringDrainRequestsAnotherPass() = runBlocking {
+        val q = queue()
+        q.add("a", OffsetDateTime.now(), "en")
+        val api = Proxy.newProxyInstance(FocusdeckApi::class.java.classLoader, arrayOf(FocusdeckApi::class.java)) { _, _, _ ->
+            runBlocking { q.add("late", OffsetDateTime.now(), "en") }
+            ApiResult.Ok(ok)
+        } as FocusdeckApi
+        assertTrue(CaptureSender(q) { api to "p" }.drain())
+        assertEquals(listOf("late"), q.notes.first().map { it.text })
     }
 
     @Test

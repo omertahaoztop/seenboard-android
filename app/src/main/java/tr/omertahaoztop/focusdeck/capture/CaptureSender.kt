@@ -15,9 +15,10 @@ enum class NoteFate { SENT, KEEP, FAILED, AUTH }
 fun fateOf(result: ApiResult<CaptureResponse>): NoteFate = when (result) {
     is ApiResult.Ok -> NoteFate.SENT
     is ApiResult.Err -> when (val f = result.failure) {
-        is ApiFailure.Server -> when (f.code) {
-            ErrorCode.UNAUTHORIZED -> NoteFate.AUTH
-            ErrorCode.INVALID, ErrorCode.KEY_REUSED, ErrorCode.UNSUPPORTED, ErrorCode.NOT_FOUND -> NoteFate.FAILED
+        is ApiFailure.Server -> when {
+            f.status == 401 || f.code == ErrorCode.UNAUTHORIZED -> NoteFate.AUTH
+            f.code == ErrorCode.INVALID || f.code == ErrorCode.KEY_REUSED ||
+                f.code == ErrorCode.UNSUPPORTED || f.code == ErrorCode.NOT_FOUND -> NoteFate.FAILED
             else -> NoteFate.KEEP
         }
         is ApiFailure.Network, is ApiFailure.Uncertain -> NoteFate.KEEP
@@ -57,17 +58,21 @@ class CaptureSender(
         val pending = queue.notes.first().filter { it.failed == null }
         if (pending.isEmpty()) return false
         val (client, profile) = api() ?: return false
+        val seen = pending.mapTo(HashSet()) { it.id }
         var retry = false
         for (note in pending) {
             val result = client.capture(profile, CaptureRequest(note.text, note.at, note.lang), note.id)
             when (fateOf(result)) {
                 NoteFate.SENT -> queue.remove(note.id)
-                NoteFate.KEEP -> retry = true
+                NoteFate.KEEP -> {
+                    retry = true
+                    if ((result as? ApiResult.Err)?.failure is ApiFailure.Network) break
+                }
                 NoteFate.FAILED -> queue.markFailed(note.id, serverMessage(result))
                 NoteFate.AUTH -> return false
             }
         }
-        return retry
+        return retry || queue.notes.first().any { it.failed == null && it.id !in seen }
     }
 
     private fun serverMessage(result: ApiResult<*>): String =

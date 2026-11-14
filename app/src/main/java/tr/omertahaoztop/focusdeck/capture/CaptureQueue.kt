@@ -10,11 +10,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.time.OffsetDateTime
@@ -70,8 +70,6 @@ internal object QueuedNoteListSerializer : Serializer<List<QueuedNote>> {
         if (raw.isBlank()) return emptyList()
         return try {
             QueueJson.decodeFromString(ListSer, raw)
-        } catch (e: SerializationException) {
-            throw CorruptionException("capture queue unreadable", e)
         } catch (e: IllegalArgumentException) {
             throw CorruptionException("capture queue unreadable", e)
         }
@@ -82,13 +80,20 @@ internal object QueuedNoteListSerializer : Serializer<List<QueuedNote>> {
     }
 }
 
+internal fun preserveCorrupt(file: File, backup: File) {
+    try {
+        file.copyTo(backup, overwrite = true)
+    } catch (e: IOException) {
+        if (!file.renameTo(backup)) throw e
+    }
+}
+
 internal fun createCaptureQueueStore(file: File, scope: CoroutineScope): DataStore<List<QueuedNote>> =
     DataStoreFactory.create(
         serializer = QueuedNoteListSerializer,
         corruptionHandler = ReplaceFileCorruptionHandler { _ ->
             if (file.exists()) {
-                val backup = File(file.parentFile, "${file.name}.corrupt-${System.currentTimeMillis() / 1000}")
-                runCatching { file.copyTo(backup, overwrite = true) }
+                preserveCorrupt(file, File(file.parentFile, "${file.name}.corrupt-${System.currentTimeMillis() / 1000}"))
             }
             emptyList()
         },
