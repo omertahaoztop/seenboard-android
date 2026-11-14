@@ -13,7 +13,6 @@
     <string name="setup_error_no_profiles">The server has no profiles.</string>
     <string name="profile_pick_title">Choose a profile</string>
     <string name="profile_pick_default">%1$s (default)</string>
-    <string name="board_placeholder">Board</string>
     <string name="open_settings">Settings</string>
     <string name="settings_title">Settings</string>
     <string name="settings_back">Back</string>
@@ -34,4 +33,12 @@
     <string name="error_unauthorized">The token was rejected.</string>
     <string name="error_forbidden">No access from this network.</string>
     <string name="error_generic">The server returned an error.</string>
+    <string name="board_refresh">Refresh</string>
+    <string name="board_unreachable">Can’t reach the server · %1$s</string>
+    <string name="tab_other">Other</string>
+    <string name="detail_back">Back</string>
+    <string name="detail_done">Done</string>
+    <string name="detail_move">Move…</string>
+    <string name="detail_from">From: %1$s</string>
+    <string name="detail_due">Due: %1$s</string>
 </resources>

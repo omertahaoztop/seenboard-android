@@ -13,7 +13,6 @@
     <string name="setup_error_no_profiles">Sunucuda profil yok.</string>
     <string name="profile_pick_title">Profil seçin</string>
     <string name="profile_pick_default">%1$s (varsayılan)</string>
-    <string name="board_placeholder">Pano</string>
     <string name="open_settings">Ayarlar</string>
     <string name="settings_title">Ayarlar</string>
     <string name="settings_back">Geri</string>
@@ -34,4 +33,12 @@
     <string name="error_unauthorized">Jeton reddedildi.</string>
     <string name="error_forbidden">Bu ağdan erişim yok.</string>
     <string name="error_generic">Sunucu bir hata döndürdü.</string>
+    <string name="board_refresh">Yenile</string>
+    <string name="board_unreachable">Sunucuya ulaşılamıyor · %1$s</string>
+    <string name="tab_other">Diğer</string>
+    <string name="detail_back">Geri</string>
+    <string name="detail_done">Bitti</string>
+    <string name="detail_move">Taşı…</string>
+    <string name="detail_from">Kimden: %1$s</string>
+    <string name="detail_due">Son tarih: %1$s</string>
 </resources>
