@@ -19,6 +19,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.util.TimeZone
+import tr.omertahaoztop.focusdeck.R
 
 class TestReminderApp : Application(), ReminderHost {
     override val reminderStore = ReminderStore(MemoryDataStore())
@@ -61,6 +62,17 @@ class AlarmReceiverTest {
         assertFalse(text.contains("http"))
         val state = runBlocking { app.reminderStore.state() }
         assertTrue(state.shown.containsKey(payload.key))
+    }
+
+    @Test
+    fun notificationUsesTheAppsMonochromeIcon() {
+        val app = ApplicationProvider.getApplicationContext<TestReminderApp>()
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        runBlocking { AlarmReceiver().handle(app, AndroidAlarms.alarmIntent(app, payload)) }
+
+        val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        assertEquals(R.drawable.ic_stat_reminder, shadowOf(nm).allNotifications.single().smallIcon.resId)
     }
 
     @Test
