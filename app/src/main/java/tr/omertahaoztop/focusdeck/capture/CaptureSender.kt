@@ -1,0 +1,78 @@
+package tr.omertahaoztop.focusdeck.capture
+
+import kotlinx.coroutines.flow.first
+import tr.omertahaoztop.focusdeck.api.ApiFailure
+import tr.omertahaoztop.focusdeck.api.ApiResult
+import tr.omertahaoztop.focusdeck.api.CaptureRequest
+import tr.omertahaoztop.focusdeck.api.CaptureResponse
+import tr.omertahaoztop.focusdeck.api.ErrorCode
+import tr.omertahaoztop.focusdeck.api.FocusdeckApi
+import java.time.OffsetDateTime
+import java.util.Locale
+
+enum class NoteFate { SENT, KEEP, FAILED, AUTH }
+
+fun fateOf(result: ApiResult<CaptureResponse>): NoteFate = when (result) {
+    is ApiResult.Ok -> NoteFate.SENT
+    is ApiResult.Err -> when (val f = result.failure) {
+        is ApiFailure.Server -> when (f.code) {
+            ErrorCode.UNAUTHORIZED -> NoteFate.AUTH
+            ErrorCode.INVALID, ErrorCode.KEY_REUSED, ErrorCode.UNSUPPORTED, ErrorCode.NOT_FOUND -> NoteFate.FAILED
+            else -> NoteFate.KEEP
+        }
+        is ApiFailure.Network, is ApiFailure.Uncertain -> NoteFate.KEEP
+    }
+}
+
+sealed interface SendOutcome {
+    data class Sent(val response: CaptureResponse) : SendOutcome
+    data object Queued : SendOutcome
+    data class Rejected(val text: String, val message: String) : SendOutcome
+    data object AuthLost : SendOutcome
+}
+
+class CaptureSender(
+    private val queue: CaptureQueue,
+    private val api: suspend () -> Pair<FocusdeckApi, String>?,
+) {
+    suspend fun submit(text: String, now: OffsetDateTime, lang: String): SendOutcome {
+        val note = queue.add(text, now, lang)
+        val (client, profile) = api() ?: return SendOutcome.Queued
+        val result = client.capture(profile, CaptureRequest(note.text, note.at, note.lang), note.id)
+        return when (fateOf(result)) {
+            NoteFate.SENT -> {
+                queue.remove(note.id)
+                SendOutcome.Sent((result as ApiResult.Ok).value)
+            }
+            NoteFate.KEEP -> SendOutcome.Queued
+            NoteFate.FAILED -> {
+                queue.remove(note.id)
+                SendOutcome.Rejected(note.text, serverMessage(result))
+            }
+            NoteFate.AUTH -> SendOutcome.AuthLost
+        }
+    }
+
+    suspend fun drain(): Boolean {
+        val pending = queue.notes.first().filter { it.failed == null }
+        if (pending.isEmpty()) return false
+        val (client, profile) = api() ?: return false
+        var retry = false
+        for (note in pending) {
+            val result = client.capture(profile, CaptureRequest(note.text, note.at, note.lang), note.id)
+            when (fateOf(result)) {
+                NoteFate.SENT -> queue.remove(note.id)
+                NoteFate.KEEP -> retry = true
+                NoteFate.FAILED -> queue.markFailed(note.id, serverMessage(result))
+                NoteFate.AUTH -> return false
+            }
+        }
+        return retry
+    }
+
+    private fun serverMessage(result: ApiResult<*>): String =
+        ((result as? ApiResult.Err)?.failure as? ApiFailure.Server)?.message.orEmpty()
+}
+
+fun deviceLang(locale: Locale = Locale.getDefault()): String =
+    if (locale.language == "tr") "tr" else "en"
