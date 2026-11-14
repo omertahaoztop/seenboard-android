@@ -18,9 +18,23 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        fun env(name: String) = providers.environmentVariable(name).orNull
+        val keystore = env("SIGNING_KEYSTORE_PATH")
+        if (keystore != null) {
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = env("SIGNING_STORE_PASSWORD")
+                keyAlias = env("SIGNING_KEY_ALIAS")
+                keyPassword = env("SIGNING_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
