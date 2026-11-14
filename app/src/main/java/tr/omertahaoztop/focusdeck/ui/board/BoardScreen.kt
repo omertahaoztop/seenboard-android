@@ -69,6 +69,7 @@ import tr.omertahaoztop.focusdeck.board.useGrid
 import tr.omertahaoztop.focusdeck.settings.UiPrefs
 import tr.omertahaoztop.focusdeck.ui.detail.ItemDetail
 import tr.omertahaoztop.focusdeck.ui.errorText
+import tr.omertahaoztop.focusdeck.ui.failureText
 
 data class BoardActions(
     val onSettings: () -> Unit,
@@ -164,12 +165,13 @@ fun BoardScreen(
 }
 
 @Composable
-private fun messageText(message: BoardMessage): String? = when (message) {
+internal fun messageText(message: BoardMessage): String? = when (message) {
     is BoardMessage.Done -> null
-    is BoardMessage.DoneFailed -> stringResource(R.string.board_done_failed, message.title, message.message)
+    is BoardMessage.DoneFailed -> stringResource(R.string.board_done_failed, message.title, failureText(message.failure))
     is BoardMessage.DoneUncertain -> stringResource(R.string.board_done_uncertain)
+    is BoardMessage.DoneUnconfirmed -> stringResource(R.string.board_done_unconfirmed)
     is BoardMessage.DropRejected -> stringResource(R.string.board_drop_rejected, message.boxTitle)
-    is BoardMessage.ActionFailed -> message.message
+    is BoardMessage.ActionFailed -> failureText(message.failure)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

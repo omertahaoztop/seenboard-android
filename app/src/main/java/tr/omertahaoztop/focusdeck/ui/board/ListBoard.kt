@@ -52,6 +52,7 @@ import tr.omertahaoztop.focusdeck.board.TITLE_SEPARATOR
 import tr.omertahaoztop.focusdeck.board.groupTabs
 import tr.omertahaoztop.focusdeck.board.listRows
 import tr.omertahaoztop.focusdeck.board.splitEmptyRuns
+import tr.omertahaoztop.focusdeck.ui.failureText
 import tr.omertahaoztop.focusdeck.settings.UiPrefs
 
 private const val HOVER_OPEN_MILLIS = 600L
@@ -192,7 +193,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.section(
             }
         }
     }
-    state.error?.let { error -> item(key = "e:$id") { ErrorLine(error) } }
+    if (state.error != null || state.failure != null) item(key = "e:$id") { ErrorLine(state) }
 }
 
 @Composable
@@ -218,7 +219,8 @@ internal fun Counts(count: Int, overdue: Int) {
 }
 
 @Composable
-internal fun ErrorLine(text: String, modifier: Modifier = Modifier) {
+internal fun ErrorLine(state: BoxState, modifier: Modifier = Modifier) {
+    val text = state.error ?: state.failure?.let { failureText(it) } ?: return
     Text(
         text,
         color = MaterialTheme.colorScheme.error,

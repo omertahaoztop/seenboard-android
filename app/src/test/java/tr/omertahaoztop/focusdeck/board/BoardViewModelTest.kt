@@ -193,7 +193,7 @@ class BoardViewModelTest {
         advanceTimeBy(5_000)
         runCurrent()
         assertEquals(listOf("x", "y"), vm.visible("a"))
-        assertEquals(BoardMessage.DoneFailed("Item x", "x"), vm.state.value.message)
+        assertEquals(BoardMessage.DoneFailed("Item x", ApiFailure.Server(502, ErrorCode.PLUGIN, "x")), vm.state.value.message)
         assertEquals(1, api.actions.size)
     }
 
@@ -220,6 +220,18 @@ class BoardViewModelTest {
         assertEquals(BoardMessage.DoneUncertain("Item x"), vm.state.value.message)
         assertEquals(listOf("x", "y"), vm.visible("a"))
         assertEquals(1, api.actions.size)
+    }
+
+    @Test fun uncertainDoneWithFailedRelistIsUnconfirmed() = scenario {
+        oneBox()
+        api.actionResult = { ApiResult.Err(ApiFailure.Uncertain("t")) }
+        val vm = started()
+        vm.requestDone("a", "x")
+        api.itemsResult = { ApiResult.Err(ApiFailure.Network(NetworkKind.CONNECT, "down")) }
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(BoardMessage.DoneUnconfirmed("Item x"), vm.state.value.message)
+        assertEquals(listOf("x", "y"), vm.visible("a"))
     }
 
     @Test fun doneRelistsSamePluginBoxes() = scenario {
@@ -267,22 +279,47 @@ class BoardViewModelTest {
         vm.stop()
     }
 
-    @Test fun failedListKeepsStaleItems() = scenario {
+    @Test fun failedListKeepsStaleItemsAndCarriesTheFailure() = scenario {
         oneBox()
         val vm = started()
-        api.itemsResult = { ApiResult.Err(ApiFailure.Network(NetworkKind.CONNECT, "down")) }
+        val down = ApiFailure.Network(NetworkKind.CONNECT, "down")
+        api.itemsResult = { ApiResult.Err(down) }
         vm.refreshBox("a")
         runCurrent()
         val failed = vm.state.value.boxes.getValue("a")
         assertEquals(2, failed.items.size)
         assertTrue(failed.stale)
-        assertNotNull(failed.error)
+        assertEquals(down, failed.failure)
+        assertNull(failed.error)
         api.itemsResult = null
         vm.refreshBox("a")
         runCurrent()
         val ok = vm.state.value.boxes.getValue("a")
         assertFalse(ok.stale)
-        assertNull(ok.error)
+        assertNull(ok.failure)
+        vm.stop()
+    }
+
+    @Test fun duplicateItemIdsAreDropped() = scenario {
+        api.boxes = listOf(box("a"))
+        api.itemsByBox["a"] = listOf(item("x"), item("x"), item("y"))
+        val vm = started()
+        assertEquals(listOf("x", "y"), vm.visible("a"))
+        vm.stop()
+    }
+
+    @Test fun boxErrorFollowsTheLatestProfile() = scenario {
+        api.boxes = listOf(box("a", describe = false).copy(error = "boom"))
+        val vm = started()
+        assertEquals("boom", vm.state.value.boxes.getValue("a").error)
+        api.boxes = listOf(box("a"))
+        vm.refreshAll()
+        runCurrent()
+        assertNull(vm.state.value.boxes.getValue("a").error)
+        api.boxes = listOf(box("a", describe = false).copy(error = "gone"))
+        vm.refreshAll()
+        runCurrent()
+        assertEquals("gone", vm.state.value.boxes.getValue("a").error)
         vm.stop()
     }
 
@@ -442,7 +479,7 @@ class BoardViewModelTest {
         advanceTimeBy(5_000)
         runCurrent()
         assertEquals(listOf("x", "y"), vm.visible("a"))
-        assertEquals(BoardMessage.DoneFailed("Item x", "d"), vm.state.value.message)
+        assertEquals(BoardMessage.DoneFailed("Item x", ApiFailure.Network(NetworkKind.CONNECT, "d")), vm.state.value.message)
     }
 
     @Test fun undoAfterFlushHasNoEffect() = scenario {

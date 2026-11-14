@@ -36,6 +36,7 @@ data class BoxState(
     val box: BoxView,
     val items: List<Item> = emptyList(),
     val error: String? = null,
+    val failure: ApiFailure? = null,
     val stale: Boolean = false,
     val loading: Boolean = false,
     val hidden: Set<String> = emptySet(),
@@ -45,10 +46,11 @@ data class PendingDone(val boxId: String, val item: Item, val deadlineMillis: Lo
 
 sealed interface BoardMessage {
     data class Done(val title: String) : BoardMessage
-    data class DoneFailed(val title: String, val message: String) : BoardMessage
+    data class DoneFailed(val title: String, val failure: ApiFailure) : BoardMessage
     data class DoneUncertain(val title: String) : BoardMessage
+    data class DoneUnconfirmed(val title: String) : BoardMessage
     data class DropRejected(val boxTitle: String) : BoardMessage
-    data class ActionFailed(val message: String, val retry: (() -> Unit)?) : BoardMessage
+    data class ActionFailed(val failure: ApiFailure, val retry: (() -> Unit)?) : BoardMessage
 }
 
 data class BoardState(
@@ -164,7 +166,7 @@ class BoardViewModel(
             if (b !== binding) return@launch
             noteAuth(result)
             if (result is ApiResult.Err) {
-                postMessage(BoardMessage.ActionFailed(result.failure.text(), null))
+                postMessage(BoardMessage.ActionFailed(result.failure, null))
             }
             refreshBoxNow(b, boxId)
         }
@@ -211,7 +213,7 @@ class BoardViewModel(
                 } else {
                     null
                 }
-                postMessage(BoardMessage.ActionFailed(failure.text(), retry))
+                postMessage(BoardMessage.ActionFailed(failure, retry))
             }
         }
     }
@@ -236,15 +238,19 @@ class BoardViewModel(
             DoneVerdict.Done -> finishDone(b, pending)
             is DoneVerdict.Failed -> {
                 unhide(pending)
-                postMessage(BoardMessage.DoneFailed(title, verdict.message))
+                postMessage(BoardMessage.DoneFailed(title, verdict.failure))
             }
             DoneVerdict.Uncertain -> {
                 val relist = refreshBoxNow(b, pending.boxId) ?: return
                 when (resolveUncertain(relist, id)) {
                     Afterwards.GONE -> finishDone(b, pending, relistOwnBox = false)
-                    Afterwards.STILL_THERE, Afterwards.UNKNOWN -> {
+                    Afterwards.STILL_THERE -> {
                         unhide(pending)
                         postMessage(BoardMessage.DoneUncertain(title))
+                    }
+                    Afterwards.UNKNOWN -> {
+                        unhide(pending)
+                        postMessage(BoardMessage.DoneUnconfirmed(title))
                     }
                 }
             }
@@ -292,7 +298,8 @@ class BoardViewModel(
                         unreachable = null,
                         boxes = view.boxes.associate { box ->
                             val old = s.boxes[box.id]
-                            box.id to (old?.copy(box = box) ?: BoxState(box = box, error = box.error))
+                            val fresh = old?.copy(box = box, error = box.error, failure = old.failure.takeIf { box.describe != null })
+                            box.id to (fresh ?: BoxState(box = box, error = box.error))
                         },
                     )
                 }
@@ -341,8 +348,8 @@ class BoardViewModel(
         _state.update { s ->
             s.copy(boxes = s.boxes.updated(boxId) {
                 when (result) {
-                    is ApiResult.Ok -> it.copy(items = result.value.items, error = null, stale = false, loading = false)
-                    is ApiResult.Err -> it.copy(error = result.failure.text(), stale = true, loading = false)
+                    is ApiResult.Ok -> it.copy(items = result.value.items.distinctBy { i -> i.id }, failure = null, stale = false, loading = false)
+                    is ApiResult.Err -> it.copy(failure = result.failure, stale = true, loading = false)
                 }
             })
         }
@@ -367,10 +374,4 @@ class BoardViewModel(
 private fun Map<String, BoxState>.updated(boxId: String, change: (BoxState) -> BoxState): Map<String, BoxState> {
     val current = this[boxId] ?: return this
     return this + (boxId to change(current))
-}
-
-private fun ApiFailure.text(): String = when (this) {
-    is ApiFailure.Server -> message
-    is ApiFailure.Network -> detail
-    is ApiFailure.Uncertain -> detail
 }

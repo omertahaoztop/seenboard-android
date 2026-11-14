@@ -45,6 +45,7 @@
     <string name="board_undo">Undo</string>
     <string name="board_done_failed">Couldn’t finish “%1$s”: %2$s</string>
     <string name="board_done_uncertain">Result unknown, the item is still listed</string>
+    <string name="board_done_unconfirmed">Couldn’t confirm whether it was finished</string>
     <string name="board_drop_rejected">%1$s doesn’t accept drops</string>
     <string name="board_retry">Retry</string>
     <string name="action_cancel">Cancel</string>

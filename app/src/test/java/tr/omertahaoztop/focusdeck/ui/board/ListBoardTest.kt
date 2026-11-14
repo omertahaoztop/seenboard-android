@@ -21,6 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import tr.omertahaoztop.focusdeck.api.ApiFailure
+import tr.omertahaoztop.focusdeck.api.ErrorCode
 import tr.omertahaoztop.focusdeck.api.NetworkKind
 import tr.omertahaoztop.focusdeck.board.BoardState
 
@@ -119,15 +120,33 @@ class ListBoardTest {
     }
 
     @Test
-    fun staleBoxKeepsItemsAndShowsError() {
+    fun staleBoxKeepsItemsAndShowsALocalizedFailure() {
         show(
             boardState(
                 box("a", "Mono · A") to listOf(item("a1")),
-                configure = { _, s -> s.copy(stale = true, error = "timeout!") },
+                configure = { _, s -> s.copy(stale = true, failure = ApiFailure.Uncertain("SocketTimeoutException")) },
             ),
         )
         rule.onNodeWithText("Item a1").assertIsDisplayed()
-        rule.onNodeWithText("timeout!").assertIsDisplayed()
+        rule.onNodeWithText("Sunucu zamanında yanıt vermedi. İstek uygulanmış olabilir.").assertIsDisplayed()
+        rule.onNodeWithText("SocketTimeoutException", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun serverMessageShowsOnlyWhenTheFailureHasAnErrorBody() {
+        show(
+            boardState(
+                box("a", "Mono · A") to listOf(item("a1")),
+                box("b", "Mono · B", row = 1) to listOf(item("b1")),
+                configure = { b, s ->
+                    val failure = if (b.id == "a") ApiFailure.Server(502, ErrorCode.PLUGIN, "plugin down") else ApiFailure.Server(500, null, "HTTP 500")
+                    s.copy(stale = true, failure = failure)
+                },
+            ),
+        )
+        rule.onNodeWithText("plugin down").assertIsDisplayed()
+        rule.onNodeWithText("Sunucu bir hata döndürdü.").assertIsDisplayed()
+        rule.onNodeWithText("HTTP 500").assertDoesNotExist()
     }
 
     @Test

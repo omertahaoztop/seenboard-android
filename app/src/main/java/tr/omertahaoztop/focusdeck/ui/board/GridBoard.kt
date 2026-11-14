@@ -123,7 +123,7 @@ private fun GridBox(state: BoxState, now: ZonedDateTime, onItem: (String, Item) 
                     }
                 }
             }
-            state.error?.let { ErrorLine(it) }
+            ErrorLine(state)
         }
     }
 }
