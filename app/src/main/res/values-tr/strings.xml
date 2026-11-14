@@ -48,6 +48,7 @@
     <string name="board_done_unconfirmed">Bitip bitmediği doğrulanamadı</string>
     <string name="board_drop_rejected">%1$s bırakma kabul etmiyor</string>
     <string name="board_retry">Yeniden dene</string>
+    <string name="board_empty">Bu profilde kutu yok</string>
     <string name="action_cancel">İptal</string>
     <string name="action_close">Kapat</string>
     <string name="move_title">Şuraya taşı…</string>

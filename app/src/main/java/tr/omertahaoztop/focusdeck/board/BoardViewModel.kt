@@ -30,6 +30,7 @@ import tr.omertahaoztop.focusdeck.api.Source
 
 const val UNDO_MILLIS = 5_000L
 const val MIN_REFRESH_SECONDS = 5L
+const val PROFILE_RETRY_MILLIS = 10_000L
 private const val MAX_REFRESH_SECONDS = 86_400L
 
 data class BoxState(
@@ -95,10 +96,7 @@ class BoardViewModel(
         authLostEmitted = false
         _authLost.resetReplayCache()
         _state.value = BoardState()
-        if (polling) {
-            val b = binding
-            profileJob = viewModelScope.launch { loadProfile(b) }
-        }
+        if (polling) keepLoadingProfile(binding, waitFirst = false)
     }
 
     fun start() {
@@ -106,8 +104,7 @@ class BoardViewModel(
         _authLost.resetReplayCache()
         polling = true
         cancelPolling()
-        val b = binding
-        profileJob = viewModelScope.launch { loadProfile(b) }
+        keepLoadingProfile(binding, waitFirst = false)
     }
 
     fun stop(flush: Boolean = true) {
@@ -122,8 +119,9 @@ class BoardViewModel(
         viewModelScope.launch {
             val started = loadProfile(b)
             if (b !== binding) return@launch
+            if (started == null && polling && profileJob?.isActive != true) keepLoadingProfile(b, waitFirst = true)
             _state.value.boxes.values
-                .filter { it.box.describe != null && it.box.id !in started }
+                .filter { it.box.describe != null && it.box.id !in started.orEmpty() }
                 .forEach { launch { refreshBoxNow(b, it.box.id) } }
         }
     }
@@ -276,8 +274,18 @@ class BoardViewModel(
         _state.update { s -> s.copy(boxes = s.boxes.updated(pending.boxId) { it.copy(hidden = it.hidden - pending.item.id) }) }
     }
 
-    /** Returns ids of boxes whose polling was newly started. */
-    private suspend fun loadProfile(b: Binding): Set<String> {
+    private fun keepLoadingProfile(b: Binding, waitFirst: Boolean) {
+        profileJob = viewModelScope.launch {
+            if (waitFirst) delay(PROFILE_RETRY_MILLIS)
+            while (polling && b === binding && loadProfile(b) == null) {
+                startPolls(b)
+                delay(PROFILE_RETRY_MILLIS)
+            }
+        }
+    }
+
+    /** Null when the profile could not be fetched; otherwise ids of boxes whose polling was newly started. */
+    private suspend fun loadProfile(b: Binding): Set<String>? {
         if (b !== binding) return emptySet()
         _state.update { it.copy(loadingProfile = true) }
         val result = b.api.profile(b.profile)
@@ -286,7 +294,7 @@ class BoardViewModel(
         when (result) {
             is ApiResult.Err -> {
                 _state.update { it.copy(loadingProfile = false, unreachable = result.failure) }
-                return emptySet()
+                return null
             }
             is ApiResult.Ok -> {
                 val view = result.value
@@ -304,25 +312,30 @@ class BoardViewModel(
                     )
                 }
                 pollJobs.keys.filter { it !in ids }.forEach { pollJobs.remove(it)?.cancel() }
-                if (!polling) return emptySet()
-                val started = mutableSetOf<String>()
-                for (box in view.boxes) {
-                    if (box.describe == null) {
-                        pollJobs.remove(box.id)?.cancel()
-                        continue
-                    }
-                    if (pollJobs[box.id]?.isActive == true) continue
-                    pollJobs[box.id] = viewModelScope.launch {
-                        while (true) {
-                            refreshBoxNow(b, box.id)
-                            delay(currentRefresh(box.id).coerceIn(MIN_REFRESH_SECONDS, MAX_REFRESH_SECONDS) * 1000)
-                        }
-                    }
-                    started += box.id
-                }
-                return started
+                return startPolls(b)
             }
         }
+    }
+
+    /** Polls the last known boxes; returns ids of boxes whose polling was newly started. */
+    private fun startPolls(b: Binding): Set<String> {
+        if (!polling || b !== binding) return emptySet()
+        val started = mutableSetOf<String>()
+        for (box in _state.value.profile?.boxes.orEmpty()) {
+            if (box.describe == null) {
+                pollJobs.remove(box.id)?.cancel()
+                continue
+            }
+            if (pollJobs[box.id]?.isActive == true) continue
+            pollJobs[box.id] = viewModelScope.launch {
+                while (true) {
+                    refreshBoxNow(b, box.id)
+                    delay(currentRefresh(box.id).coerceIn(MIN_REFRESH_SECONDS, MAX_REFRESH_SECONDS) * 1000)
+                }
+            }
+            started += box.id
+        }
+        return started
     }
 
     private fun currentRefresh(boxId: String): Long = _state.value.boxes[boxId]?.box?.refresh ?: 0L

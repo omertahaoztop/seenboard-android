@@ -5,6 +5,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -34,6 +36,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -68,7 +71,6 @@ import tr.omertahaoztop.focusdeck.board.BoardViewModel
 import tr.omertahaoztop.focusdeck.board.useGrid
 import tr.omertahaoztop.focusdeck.settings.UiPrefs
 import tr.omertahaoztop.focusdeck.ui.detail.ItemDetail
-import tr.omertahaoztop.focusdeck.ui.errorText
 import tr.omertahaoztop.focusdeck.ui.failureText
 
 data class BoardActions(
@@ -290,18 +292,28 @@ internal fun BoardContent(
                 return@Column
             }
             state.unreachable?.let { failure ->
-                Text(
-                    stringResource(R.string.board_unreachable, stringResource(errorText(failure))),
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer)
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                )
+                Row(
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(start = 16.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.board_unreachable, failureText(failure)),
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+                    )
+                    TextButton(
+                        onClick = onRefresh,
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer),
+                    ) { Text(stringResource(R.string.board_retry)) }
+                }
             }
             if (capture != null) QueueLine(capture.notes, onFailedClick = { capture.failedOpen = true })
             val profile = state.profile
             if (profile == null) {
                 Skeletons()
+            } else if (profile.boxes.isEmpty()) {
+                EmptyProfile(onRefresh)
             } else if (grid) {
                 GridBoard(profile, state.boxes, now, { b, i -> detailBox = b; detailItem = i.id }, Modifier.weight(1f), itemActions)
             } else {
@@ -361,5 +373,13 @@ private fun Skeletons() {
                     .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {}
         }
+    }
+}
+
+@Composable
+private fun EmptyProfile(onRefresh: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.board_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = onRefresh) { Text(stringResource(R.string.board_refresh)) }
     }
 }

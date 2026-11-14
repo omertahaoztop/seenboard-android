@@ -41,9 +41,14 @@ private class FakeApi : FocusdeckApi {
     var itemsResult: ((String) -> ApiResult<ItemsResponse>)? = null
     var actionResult: () -> ApiResult<ActionResponse> = { ApiResult.Ok(ActionResponse()) }
     var dropResult: () -> ApiResult<DropResponse> = { ApiResult.Ok(DropResponse(Item("n", "n"))) }
+    var profileResult: (() -> ApiResult<ProfileView>)? = null
+    var profileCalls = 0
 
     override suspend fun profiles() = error("unused")
-    override suspend fun profile(p: String): ApiResult<ProfileView> = ApiResult.Ok(ProfileView(p, null, boxes))
+    override suspend fun profile(p: String): ApiResult<ProfileView> {
+        profileCalls++
+        return profileResult?.invoke() ?: ApiResult.Ok(ProfileView(p, null, boxes))
+    }
     override suspend fun items(p: String, box: String): ApiResult<ItemsResponse> {
         itemCalls += box
         val result = itemsResult?.invoke(box) ?: ApiResult.Ok(ItemsResponse(itemsByBox[box].orEmpty(), "t"))
@@ -469,6 +474,64 @@ class BoardViewModelTest {
         runCurrent()
         assertEquals(setOf("a", "b"), api.itemCalls.toSet())
         assertEquals(3, vm.state.value.boxes.size)
+    }
+
+    @Test fun failedProfileFetchKeepsPollingKnownBoxesAndRetries() = scenario {
+        api.boxes = listOf(box("a", refresh = 5))
+        val vm = started()
+        vm.stop()
+        val down = ApiFailure.Network(NetworkKind.CONNECT, "down")
+        api.profileResult = { ApiResult.Err(down) }
+        api.itemCalls.clear()
+        vm.start()
+        runCurrent()
+        assertEquals(down, vm.state.value.unreachable)
+        assertEquals(listOf("a"), api.itemCalls)
+        api.profileResult = null
+        advanceTimeBy(PROFILE_RETRY_MILLIS)
+        runCurrent()
+        assertNull(vm.state.value.unreachable)
+        assertTrue(api.itemCalls.size > 1)
+    }
+
+    @Test fun firstProfileFetchRetriesUntilItLoads() = scenario {
+        api.boxes = listOf(box("a"))
+        api.profileResult = { ApiResult.Err(ApiFailure.Network(NetworkKind.CONNECT, "down")) }
+        val vm = started()
+        assertNull(vm.state.value.profile)
+        advanceTimeBy(PROFILE_RETRY_MILLIS)
+        runCurrent()
+        assertEquals(2, api.profileCalls)
+        api.profileResult = null
+        advanceTimeBy(PROFILE_RETRY_MILLIS)
+        runCurrent()
+        assertNotNull(vm.state.value.profile)
+        assertEquals(listOf("a"), api.itemCalls)
+        advanceTimeBy(PROFILE_RETRY_MILLIS * 3)
+        runCurrent()
+        assertEquals(3, api.profileCalls)
+    }
+
+    @Test fun failedRefreshAllRetriesTheProfileWhilePolling() = scenario {
+        oneBox()
+        val vm = started()
+        api.profileResult = { ApiResult.Err(ApiFailure.Network(NetworkKind.CONNECT, "down")) }
+        vm.refreshAll()
+        runCurrent()
+        assertNotNull(vm.state.value.unreachable)
+        api.profileResult = null
+        advanceTimeBy(PROFILE_RETRY_MILLIS)
+        runCurrent()
+        assertNull(vm.state.value.unreachable)
+    }
+
+    @Test fun stoppedBoardDoesNotRetryTheProfile() = scenario {
+        api.profileResult = { ApiResult.Err(ApiFailure.Network(NetworkKind.CONNECT, "down")) }
+        val vm = started()
+        vm.stop()
+        advanceTimeBy(PROFILE_RETRY_MILLIS * 3)
+        runCurrent()
+        assertEquals(1, api.profileCalls)
     }
 
     @Test fun networkFailedDoneRestoresItem() = scenario {

@@ -23,6 +23,7 @@ import org.robolectric.annotation.Config
 import tr.omertahaoztop.focusdeck.api.ApiFailure
 import tr.omertahaoztop.focusdeck.api.ErrorCode
 import tr.omertahaoztop.focusdeck.api.NetworkKind
+import tr.omertahaoztop.focusdeck.api.ProfileView
 import tr.omertahaoztop.focusdeck.board.BoardState
 
 @RunWith(RobolectricTestRunner::class)
@@ -33,6 +34,7 @@ class ListBoardTest {
 
     private val collapsed = mutableListOf<Pair<String, Boolean>>()
     private val tabs = mutableListOf<String>()
+    private var refreshes = 0
 
     private fun show(
         state: BoardState = monoPersonalState(),
@@ -44,7 +46,7 @@ class ListBoardTest {
                 ui = NO_PREFS,
                 actions = BoardActions({}, { tabs += it }, { id, c -> collapsed += id to c }, {}),
                 openItem = openItem,
-                onRefresh = {},
+                onRefresh = { refreshes++ },
                 onDone = { _, _ -> },
             )
         }
@@ -117,6 +119,21 @@ class ListBoardTest {
     fun unreachableBanner() {
         show(monoPersonalState().copy(unreachable = ApiFailure.Network(NetworkKind.CONNECT, "x")))
         rule.onNodeWithText("Sunucuya ulaşılamıyor · Sunucuya bağlanılamadı.").assertIsDisplayed()
+    }
+
+    @Test
+    fun unreachableBannerOffersRetryBeforeAnyProfileLoaded() {
+        show(BoardState(unreachable = ApiFailure.Network(NetworkKind.CONNECT, "x")))
+        rule.onNodeWithText("Yeniden dene").performClick()
+        assertEquals(1, refreshes)
+    }
+
+    @Test
+    fun profileWithoutBoxesShowsEmptyStateWithRefresh() {
+        show(BoardState(profile = ProfileView("main", null, emptyList())))
+        rule.onNodeWithText("Bu profilde kutu yok").assertIsDisplayed()
+        rule.onNodeWithText("Yenile").performClick()
+        assertEquals(1, refreshes)
     }
 
     @Test
