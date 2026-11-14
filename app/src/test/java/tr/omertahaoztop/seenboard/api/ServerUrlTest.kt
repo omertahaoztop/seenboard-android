@@ -13,8 +13,8 @@ class ServerUrlTest {
     }
 
     @Test fun remoteHttpRejectedInBothModes() {
-        assertEquals(UrlProblem.HTTP_NOT_ALLOWED, problem("http://deck.omertahaoztop.tr", false))
-        assertEquals(UrlProblem.HTTP_NOT_ALLOWED, problem("http://deck.omertahaoztop.tr", true))
+        assertEquals(UrlProblem.HTTP_NOT_ALLOWED, problem("http://seenboard.omertahaoztop.tr", false))
+        assertEquals(UrlProblem.HTTP_NOT_ALLOWED, problem("http://seenboard.omertahaoztop.tr", true))
     }
 
     @Test fun localHttpOnlyWhenAllowed() {

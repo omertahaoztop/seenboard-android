@@ -155,12 +155,29 @@ class HttpSeenboardApiTest {
     }
 
     @Test fun permanentRedirectToOtherHostIsNotFollowed() = runBlocking {
-        server.enqueue(MockResponse().setResponseCode(308).addHeader("Location", "https://evil.example/api/v1/profiles"))
-        server.enqueue(ok("""{"profiles":["a"]}"""))
-        val r = api.profiles()
-        assertTrue(r is ApiResult.Err)
-        assertEquals(ApiFailure.Server(308, null, "HTTP 308"), (r as ApiResult.Err).failure)
-        assertEquals(1, server.requestCount)
+        val other = MockWebServer().also { it.start() }
+        try {
+            server.enqueue(MockResponse().setResponseCode(308).addHeader("Location", other.url("/api/v1/profiles").toString()))
+            val r = api.profiles()
+            assertEquals(ApiFailure.Server(308, null, "HTTP 308"), (r as ApiResult.Err).failure)
+            assertEquals(1, server.requestCount)
+            assertEquals(0, other.requestCount)
+        } finally {
+            other.shutdown()
+        }
+    }
+
+    @Test fun permanentRedirectOfPostToOtherHostIsNotFollowed() = runBlocking {
+        val other = MockWebServer().also { it.start() }
+        try {
+            server.enqueue(MockResponse().setResponseCode(308).addHeader("Location", other.url("/api/v1/profiles/p/capture").toString()))
+            val r = api.capture("p", CaptureRequest("x", "2026-11-14T05:00:00+03:00", "tr"), "key-3")
+            assertEquals(ApiFailure.Server(308, null, "HTTP 308"), (r as ApiResult.Err).failure)
+            assertEquals(1, server.requestCount)
+            assertEquals(0, other.requestCount)
+        } finally {
+            other.shutdown()
+        }
     }
 
     @Test fun redirectNotFollowedForInjectedClient() = runBlocking {

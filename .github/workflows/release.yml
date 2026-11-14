@@ -52,6 +52,7 @@ jobs:
           apk=app/build/outputs/apk/release/app-release.apk
           build_tools=$(sed -n 's/^ *buildToolsVersion = "\(.*\)"$/\1/p' app/build.gradle.kts)
           "$ANDROID_HOME/build-tools/$build_tools/apksigner" verify "$apk"
+          "$ANDROID_HOME/build-tools/$build_tools/apksigner" verify --print-certs "$apk" | grep -qF 41e56e9777b6118691c018e20c5e0e43a2b8495bc54ac53fa634ba4d19ff49c5
           mkdir dist
           cp "$apk" "dist/seenboard-$version.apk"
           cd dist
