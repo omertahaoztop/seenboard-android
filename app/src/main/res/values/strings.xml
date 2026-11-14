@@ -18,6 +18,7 @@
     <string name="settings_title">Settings</string>
     <string name="settings_back">Back</string>
     <string name="settings_server">Server</string>
+    <string name="settings_no_connection">Not connected</string>
     <string name="settings_change_connection">Change address or token</string>
     <string name="settings_profile">Profile</string>
     <string name="settings_change_profile">Change profile</string>

@@ -123,6 +123,13 @@ private fun FocusdeckRoot(graph: AppGraph, openItem: Pair<String, String>?) {
         )
     }
 
+    val onAuthLost: () -> Unit = {
+        scope.launch {
+            graph.settings.clearToken()
+            screen = Screen.Setup
+        }
+    }
+
     when (val s = screen) {
         null -> Unit
         Screen.Setup -> {
@@ -143,17 +150,14 @@ private fun FocusdeckRoot(graph: AppGraph, openItem: Pair<String, String>?) {
             graph = graph,
             openItem = openItem,
             onSettings = { screen = Screen.Settings },
-            onAuthLost = {
-                scope.launch {
-                    graph.settings.clearToken()
-                    screen = Screen.Setup
-                }
-            },
+            onAuthLost = onAuthLost,
         )
         Screen.Settings -> SettingsScreen(
-            graph = graph,
+            settings = graph.settings,
+            api = graph::api,
             onBack = { screen = Screen.Board },
             onChangeConnection = { screen = Screen.Setup },
+            onAuthLost = onAuthLost,
         )
     }
 }

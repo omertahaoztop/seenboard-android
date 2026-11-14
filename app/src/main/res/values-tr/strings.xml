@@ -18,6 +18,7 @@
     <string name="settings_title">Ayarlar</string>
     <string name="settings_back">Geri</string>
     <string name="settings_server">Sunucu</string>
+    <string name="settings_no_connection">Bağlantı yok</string>
     <string name="settings_change_connection">Adresi veya jetonu değiştir</string>
     <string name="settings_profile">Profil</string>
     <string name="settings_change_profile">Profili değiştir</string>

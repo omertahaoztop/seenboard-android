@@ -18,6 +18,7 @@ import tr.omertahaoztop.focusdeck.api.FocusdeckApi
 import tr.omertahaoztop.focusdeck.api.Item
 import tr.omertahaoztop.focusdeck.api.ItemsResponse
 import tr.omertahaoztop.focusdeck.api.ProfileView
+import tr.omertahaoztop.focusdeck.api.ProfilesResponse
 import tr.omertahaoztop.focusdeck.api.BoxView
 import tr.omertahaoztop.focusdeck.api.ErrorCode
 import tr.omertahaoztop.focusdeck.api.ApiFailure
@@ -38,7 +39,9 @@ class FakeApi(boxes: List<BoxView>, items: Map<String, List<Item>>) : FocusdeckA
     var captureResult: ApiResult<CaptureResponse> =
         ApiResult.Err(ApiFailure.Server(400, ErrorCode.INVALID, "unset"))
 
-    override suspend fun profiles() = error("unused")
+    var profilesResult: ApiResult<ProfilesResponse> = ApiResult.Ok(ProfilesResponse(listOf("main")))
+
+    override suspend fun profiles() = profilesResult
     override suspend fun profile(p: String) = ApiResult.Ok(profileView)
     override suspend fun items(p: String, box: String): ApiResult<ItemsResponse> =
         ApiResult.Ok(ItemsResponse(lists[box].orEmpty().toList(), "t"))

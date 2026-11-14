@@ -30,18 +30,29 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import tr.omertahaoztop.focusdeck.AppGraph
 import tr.omertahaoztop.focusdeck.BuildConfig
 import tr.omertahaoztop.focusdeck.R
+import tr.omertahaoztop.focusdeck.api.ApiFailure
 import tr.omertahaoztop.focusdeck.api.ApiResult
+import tr.omertahaoztop.focusdeck.api.FocusdeckApi
 import tr.omertahaoztop.focusdeck.kickSync
+import tr.omertahaoztop.focusdeck.settings.SettingsStore
 import tr.omertahaoztop.focusdeck.ui.errorText
+import java.io.IOException
+import java.security.GeneralSecurityException
 
 @Composable
-fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onChangeConnection: () -> Unit) {
+fun SettingsScreen(
+    settings: SettingsStore,
+    api: suspend () -> Pair<FocusdeckApi, String>?,
+    onBack: () -> Unit,
+    onChangeConnection: () -> Unit,
+    onAuthLost: () -> Unit,
+) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var connected by remember { mutableStateOf<Boolean?>(null) }
     var server by remember { mutableStateOf("") }
     var profile by remember { mutableStateOf("") }
     var profiles by remember { mutableStateOf<List<String>?>(null) }
@@ -50,9 +61,11 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onChangeConnection: () -
     var notificationsOn by remember { mutableStateOf(true) }
 
     LaunchedEffect(Unit) {
-        graph.settings.connection.first()?.let {
-            server = it.url.toString()
-            profile = it.profile
+        val conn = settings.connection.first()
+        connected = conn != null
+        if (conn != null) {
+            server = conn.url.toString()
+            profile = conn.profile
         }
     }
     LifecycleResumeEffect(Unit) {
@@ -67,55 +80,75 @@ fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onChangeConnection: () -
         Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineMedium)
 
         Text(stringResource(R.string.settings_server), style = MaterialTheme.typography.titleSmall)
-        Text(server)
+        Text(if (connected == false) stringResource(R.string.settings_no_connection) else server)
         OutlinedButton(onClick = onChangeConnection, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.settings_change_connection))
         }
         HorizontalDivider()
 
-        Text(stringResource(R.string.settings_profile), style = MaterialTheme.typography.titleSmall)
-        Text(profile)
-        val list = profiles
-        if (list == null) {
-            OutlinedButton(
-                enabled = !loadingProfiles,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    scope.launch {
-                        loadingProfiles = true
-                        profileError = null
-                        val (api, _) = graph.api() ?: run {
-                            loadingProfiles = false
-                            return@launch
-                        }
-                        when (val res = api.profiles()) {
-                            is ApiResult.Ok -> profiles = res.value.profiles
-                            is ApiResult.Err -> profileError = errorText(res.failure)
-                        }
-                        loadingProfiles = false
-                    }
-                },
-            ) {
-                Text(stringResource(if (loadingProfiles) R.string.settings_profile_loading else R.string.settings_change_profile))
-            }
-        } else {
-            list.forEach { name ->
-                TextButton(
+        if (connected == true) {
+            Text(stringResource(R.string.settings_profile), style = MaterialTheme.typography.titleSmall)
+            Text(profile)
+            val list = profiles
+            if (list == null) {
+                OutlinedButton(
+                    enabled = !loadingProfiles,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         scope.launch {
-                            val conn = graph.settings.connection.first() ?: return@launch
-                            graph.settings.saveConnection(conn.url, conn.token, name)
-                            profile = name
-                            profiles = null
-                            kickSync(context)
+                            loadingProfiles = true
+                            profileError = null
+                            val (client, _) = api() ?: run {
+                                loadingProfiles = false
+                                connected = false
+                                return@launch
+                            }
+                            when (val res = client.profiles()) {
+                                is ApiResult.Ok -> profiles = res.value.profiles
+                                is ApiResult.Err ->
+                                    if ((res.failure as? ApiFailure.Server)?.status == 401) {
+                                        onAuthLost()
+                                    } else {
+                                        profileError = errorText(res.failure)
+                                    }
+                            }
+                            loadingProfiles = false
                         }
                     },
-                ) { Text(name) }
+                ) {
+                    Text(stringResource(if (loadingProfiles) R.string.settings_profile_loading else R.string.settings_change_profile))
+                }
+            } else {
+                list.forEach { name ->
+                    TextButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            scope.launch {
+                                val conn = settings.connection.first() ?: run {
+                                    connected = false
+                                    return@launch
+                                }
+                                profileError = null
+                                try {
+                                    settings.saveConnection(conn.url, conn.token, name)
+                                } catch (_: GeneralSecurityException) {
+                                    profileError = R.string.setup_error_save
+                                    return@launch
+                                } catch (_: IOException) {
+                                    profileError = R.string.setup_error_save
+                                    return@launch
+                                }
+                                profile = name
+                                profiles = null
+                                kickSync(context)
+                            }
+                        },
+                    ) { Text(name) }
+                }
             }
+            profileError?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+            HorizontalDivider()
         }
-        profileError?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
-        HorizontalDivider()
 
         Text(stringResource(R.string.settings_notifications), style = MaterialTheme.typography.titleSmall)
         Text(stringResource(if (notificationsOn) R.string.settings_notifications_on else R.string.settings_notifications_off))
