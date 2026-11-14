@@ -59,6 +59,7 @@
     <string name="capture_sent">Added: %1$s → %2$s</string>
     <string name="capture_queued">Queued for sending</string>
     <string name="capture_rejected">The server rejected the note.</string>
+    <string name="capture_draft_kept">Send or clear the current note first.</string>
     <string name="failed_notes_title">Notes that couldn’t be sent</string>
     <string name="note_edit">Edit</string>
     <string name="note_delete">Delete</string>

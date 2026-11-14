@@ -157,7 +157,8 @@ class CaptureSheetTest {
     }
 
     @Test
-    fun editMovesTextIntoFieldAndDeletesRecord() {
+    fun editMovesTextIntoFieldAndDeletesRecordOnceSent() {
+        api.captureResult = ApiResult.Ok(CaptureResponse("a", Item("n1", "broken text")))
         show()
         seed()
         rule.waitForText("1 not gönderilemedi")
@@ -166,6 +167,8 @@ class CaptureSheetTest {
         rule.onNodeWithText("Server said no").assertIsDisplayed()
         rule.onNodeWithText("Düzenle").performClick()
         rule.onNodeWithTag("capture-field").assertTextContains("broken text")
+        assertEquals(3, notes().size)
+        rule.onNodeWithText("Ekle").performClick()
         rule.waitUntil(5_000) { notes().none { it.text == "broken text" } }
         assertEquals(2, notes().size)
     }

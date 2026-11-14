@@ -36,8 +36,10 @@ class CaptureSender(
     private val queue: CaptureQueue,
     private val api: suspend () -> Pair<FocusdeckApi, String>?,
 ) {
-    suspend fun submit(text: String, now: OffsetDateTime, lang: String): SendOutcome {
+    /** [replacing] names a queued note that the new one supersedes; it is dropped only once the new note is stored. */
+    suspend fun submit(text: String, now: OffsetDateTime, lang: String, replacing: String? = null): SendOutcome {
         val note = queue.add(text, now, lang)
+        if (replacing != null) queue.remove(replacing)
         val (client, profile) = api() ?: return SendOutcome.Queued
         val result = client.capture(profile, CaptureRequest(note.text, note.at, note.lang), note.id)
         return when (fateOf(result)) {

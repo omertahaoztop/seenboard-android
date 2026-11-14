@@ -59,6 +59,7 @@
     <string name="capture_sent">Eklendi: %1$s → %2$s</string>
     <string name="capture_queued">Kuyruğa alındı</string>
     <string name="capture_rejected">Sunucu notu reddetti.</string>
+    <string name="capture_draft_kept">Önce yazdığınız notu gönderin ya da silin.</string>
     <string name="failed_notes_title">Gönderilemeyen notlar</string>
     <string name="note_edit">Düzenle</string>
     <string name="note_delete">Sil</string>

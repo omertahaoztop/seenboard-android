@@ -18,11 +18,13 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -54,10 +56,17 @@ class CaptureUiState(
     private val onQueued: () -> Unit,
     private val onAuthLost: () -> Unit,
     private val rejectedFallback: String,
+    private val draftKept: String,
+    draft: MutableState<String>,
+    sheet: MutableState<Boolean>,
+    failedList: MutableState<Boolean>,
+    replacingId: MutableState<String?>,
 ) {
-    var sheetOpen by mutableStateOf(false)
-    var failedOpen by mutableStateOf(false)
-    var text by mutableStateOf("")
+    var sheetOpen by sheet
+    var failedOpen by failedList
+    var text by draft
+        private set
+    private var replacing by replacingId
     var error by mutableStateOf<String?>(null)
     var sending by mutableStateOf(false)
     var notes by mutableStateOf<List<QueuedNote>>(emptyList())
@@ -67,17 +76,24 @@ class CaptureUiState(
         sheetOpen = true
     }
 
+    fun type(value: String) {
+        text = value
+        if (value.isBlank()) replacing = null
+    }
+
     fun submit() {
         val note = text.trim()
         if (note.isEmpty() || sending) return
         sending = true
         error = null
+        val replaces = replacing
         scope.launch {
             val outcome = try {
-                handle.sender.submit(note, OffsetDateTime.now(), deviceLang())
+                handle.sender.submit(note, OffsetDateTime.now(), deviceLang(), replaces)
             } finally {
                 sending = false
             }
+            if (replacing == replaces) replacing = null
             when (outcome) {
                 is SendOutcome.Sent -> {
                     text = ""
@@ -103,9 +119,15 @@ class CaptureUiState(
     }
 
     fun edit(note: QueuedNote) {
-        scope.launch { handle.queue.remove(note.id) }
-        text = note.text
         failedOpen = false
+        val draft = text.trim()
+        if (draft.isNotEmpty() && draft != note.text.trim()) {
+            open()
+            error = draftKept
+            return
+        }
+        text = note.text
+        replacing = note.id
         open()
     }
 
@@ -123,11 +145,16 @@ fun rememberCaptureUiState(
 ): CaptureUiState {
     val scope = rememberCoroutineScope()
     val fallback = stringResource(R.string.capture_rejected)
+    val draftKept = stringResource(R.string.capture_draft_kept)
     val sent by rememberUpdatedState(onSent)
     val queued by rememberUpdatedState(onQueued)
     val lost by rememberUpdatedState(onAuthLost)
+    val draft = rememberSaveable { mutableStateOf("") }
+    val sheet = rememberSaveable { mutableStateOf(false) }
+    val failedList = rememberSaveable { mutableStateOf(false) }
+    val replacing = rememberSaveable { mutableStateOf<String?>(null) }
     val state = remember(handle) {
-        CaptureUiState(handle, scope, { sent(it) }, { queued() }, { lost() }, fallback)
+        CaptureUiState(handle, scope, { sent(it) }, { queued() }, { lost() }, fallback, draftKept, draft, sheet, failedList, replacing)
     }
     LaunchedEffect(handle) { handle.queue.notes.collect { state.notes = it } }
     return state
@@ -152,7 +179,7 @@ fun CaptureSheet(state: CaptureUiState) {
             Row {
                 OutlinedTextField(
                     value = state.text,
-                    onValueChange = { state.text = it },
+                    onValueChange = state::type,
                     modifier = Modifier.weight(1f).focusRequester(focus).testTag("capture-field"),
                     label = { Text(stringResource(R.string.capture_label)) },
                     singleLine = true,
