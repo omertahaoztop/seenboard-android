@@ -30,6 +30,7 @@ import tr.omertahaoztop.focusdeck.api.Source
 
 const val UNDO_MILLIS = 5_000L
 const val MIN_REFRESH_SECONDS = 5L
+private const val MAX_REFRESH_SECONDS = 86_400L
 
 data class BoxState(
     val box: BoxView,
@@ -67,7 +68,7 @@ class BoardViewModel(
     private val _state = MutableStateFlow(BoardState())
     val state: StateFlow<BoardState> = _state.asStateFlow()
 
-    private val _authLost = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val _authLost = MutableSharedFlow<Unit>(replay = 1)
     val authLost: SharedFlow<Unit> = _authLost.asSharedFlow()
 
     private var authLostEmitted = false
@@ -75,8 +76,12 @@ class BoardViewModel(
     private var profileJob: Job? = null
     private var undoTimer: Job? = null
     private val pollJobs = mutableMapOf<String, Job>()
+    private val issued = mutableMapOf<String, Long>()
+    private val applied = mutableMapOf<String, Long>()
 
     fun start() {
+        authLostEmitted = false
+        _authLost.resetReplayCache()
         polling = true
         cancelPolling()
         profileJob = viewModelScope.launch { loadProfile() }
@@ -103,7 +108,9 @@ class BoardViewModel(
     }
 
     fun requestDone(boxId: String, itemId: String) {
-        val item = _state.value.boxes[boxId]?.items?.firstOrNull { it.id == itemId } ?: return
+        val box = _state.value.boxes[boxId] ?: return
+        if (itemId in box.hidden) return
+        val item = box.items.firstOrNull { it.id == itemId } ?: return
         flushPending()
         val pending = PendingDone(boxId, item, clock() + UNDO_MILLIS)
         _state.update { s ->
@@ -125,6 +132,7 @@ class BoardViewModel(
     }
 
     fun reorder(boxId: String, itemId: String, position: Int) {
+        if (itemId in (_state.value.boxes[boxId]?.hidden ?: return)) return
         viewModelScope.launch {
             val req = ActionRequest(itemId, "reorder", buildJsonObject { put("position", position) })
             val result = api.action(profile, boxId, req)
@@ -144,14 +152,15 @@ class BoardViewModel(
             postMessage(BoardMessage.DropRejected(to.box.title))
             return
         }
+        if (itemId in from.hidden) return
         val item = from.items.firstOrNull { it.id == itemId } ?: return
         val request = DropRequest(item = item, from = Source(from.box.plugin, itemId))
         val key = UUID.randomUUID().toString()
         viewModelScope.launch { sendDrop(fromBoxId, toBoxId, request, key) }
     }
 
-    fun messageShown() {
-        _state.update { it.copy(message = null) }
+    fun messageShown(shown: BoardMessage) {
+        _state.update { if (it.message == shown) it.copy(message = null) else it }
     }
 
     override fun onCleared() {
@@ -184,6 +193,7 @@ class BoardViewModel(
         undoTimer?.cancel()
         undoTimer = null
         _state.update { it.copy(pendingDone = null) }
+        // viewModelScope is already cancelled when onCleared calls this, so the send must not be its child
         viewModelScope.launch(NonCancellable) { sendDone(pending) }
     }
 
@@ -221,7 +231,8 @@ class BoardViewModel(
         postMessage(BoardMessage.Done(pending.item.title))
         if (plugin == null) return
         _state.value.boxes.values
-            .filter { it.box.plugin == plugin && it.box.describe != null && (relistOwnBox || it.box.id != pending.boxId) }
+            .filter { it.box.plugin == plugin && it.box.describe != null }
+            .filter { if (it.box.id == pending.boxId) relistOwnBox else polling }
             .forEach { refreshBoxNow(it.box.id) }
     }
 
@@ -254,6 +265,8 @@ class BoardViewModel(
                     )
                 }
                 pollJobs.keys.filter { it !in ids }.forEach { pollJobs.remove(it)?.cancel() }
+                issued.keys.retainAll(ids)
+                applied.keys.retainAll(ids)
                 if (!polling) return emptySet()
                 val started = mutableSetOf<String>()
                 for (box in view.boxes) {
@@ -265,7 +278,7 @@ class BoardViewModel(
                     pollJobs[box.id] = viewModelScope.launch {
                         while (true) {
                             refreshBoxNow(box.id)
-                            delay(maxOf(currentRefresh(box.id), MIN_REFRESH_SECONDS) * 1000)
+                            delay(currentRefresh(box.id).coerceIn(MIN_REFRESH_SECONDS, MAX_REFRESH_SECONDS) * 1000)
                         }
                     }
                     started += box.id
@@ -286,8 +299,12 @@ class BoardViewModel(
 
     private suspend fun refreshBoxNow(boxId: String): ApiResult<ItemsResponse> {
         _state.update { s -> s.copy(boxes = s.boxes.updated(boxId) { it.copy(loading = true) }) }
+        val generation = (issued[boxId] ?: 0L) + 1
+        issued[boxId] = generation
         val result = api.items(profile, boxId)
         noteAuth(result)
+        if (generation < (applied[boxId] ?: 0L)) return result
+        applied[boxId] = generation
         _state.update { s ->
             s.copy(boxes = s.boxes.updated(boxId) {
                 when (result) {
@@ -301,10 +318,11 @@ class BoardViewModel(
 
     private fun noteAuth(result: ApiResult<*>) {
         val failure = (result as? ApiResult.Err)?.failure as? ApiFailure.Server ?: return
-        if (failure.status != 401 || authLostEmitted) return
-        authLostEmitted = true
+        if (failure.status != 401) return
         polling = false
         cancelPolling()
+        if (authLostEmitted) return
+        authLostEmitted = true
         _authLost.tryEmit(Unit)
     }
 

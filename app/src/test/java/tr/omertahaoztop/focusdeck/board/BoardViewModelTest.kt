@@ -12,6 +12,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -36,6 +37,7 @@ private class FakeApi : FocusdeckApi {
     val itemCalls = mutableListOf<String>()
     val actions = mutableListOf<Pair<String, ActionRequest>>()
     val drops = mutableListOf<Triple<String, DropRequest, String>>()
+    var gateNext: CompletableDeferred<Unit>? = null
     var itemsResult: ((String) -> ApiResult<ItemsResponse>)? = null
     var actionResult: () -> ApiResult<ActionResponse> = { ApiResult.Ok(ActionResponse()) }
     var dropResult: () -> ApiResult<DropResponse> = { ApiResult.Ok(DropResponse(Item("n", "n"))) }
@@ -44,7 +46,12 @@ private class FakeApi : FocusdeckApi {
     override suspend fun profile(p: String): ApiResult<ProfileView> = ApiResult.Ok(ProfileView(p, null, boxes))
     override suspend fun items(p: String, box: String): ApiResult<ItemsResponse> {
         itemCalls += box
-        return itemsResult?.invoke(box) ?: ApiResult.Ok(ItemsResponse(itemsByBox[box].orEmpty(), "t"))
+        val result = itemsResult?.invoke(box) ?: ApiResult.Ok(ItemsResponse(itemsByBox[box].orEmpty(), "t"))
+        gateNext?.let { gate ->
+            gateNext = null
+            gate.await()
+        }
+        return result
     }
     override suspend fun action(p: String, box: String, req: ActionRequest): ApiResult<ActionResponse> {
         actions += box to req
@@ -329,14 +336,131 @@ class BoardViewModelTest {
 
     @Test fun unauthorizedEmitsAuthLostOnce() = scenario {
         api.boxes = listOf(box("a", refresh = 0), box("b", refresh = 0))
+        val vm = started()
         api.itemsResult = { ApiResult.Err(ApiFailure.Server(401, ErrorCode.UNAUTHORIZED, "no")) }
-        val vm = vm()
         var count = 0
         backgroundScope.launch(dispatcher) { vm.authLost.collect { count++ } }
         runCurrent()
-        vm.start()
-        advanceTimeBy(30_000)
+        vm.refreshBox("a")
+        vm.refreshBox("b")
         runCurrent()
         assertEquals(1, count)
+        val calls = api.itemCalls.size
+        advanceTimeBy(30_000)
+        runCurrent()
+        assertEquals(calls, api.itemCalls.size)
+        assertEquals(1, count)
+    }
+
+    @Test fun authLostSurvivesLateCollectorAndRearmsOnStart() = scenario {
+        api.boxes = listOf(box("a", refresh = 0))
+        api.itemsResult = { ApiResult.Err(ApiFailure.Server(401, ErrorCode.UNAUTHORIZED, "no")) }
+        val vm = started()
+        var count = 0
+        backgroundScope.launch(dispatcher) { vm.authLost.collect { count++ } }
+        runCurrent()
+        assertEquals(1, count)
+        vm.start()
+        runCurrent()
+        assertEquals(2, count)
+    }
+
+    @Test fun repeatedDoneOnSameItemSendsOnce() = scenario {
+        oneBox()
+        val vm = started()
+        vm.requestDone("a", "x")
+        vm.requestDone("a", "x")
+        runCurrent()
+        assertTrue(api.actions.isEmpty())
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals(1, api.actions.size)
+    }
+
+    @Test fun staleListResponseDoesNotResurrectDoneItem() = scenario {
+        oneBox()
+        val vm = started()
+        val gate = CompletableDeferred<Unit>()
+        api.gateNext = gate
+        advanceTimeBy(5_000)
+        runCurrent()
+        vm.requestDone("a", "x")
+        api.itemsByBox["a"] = listOf(item("y"))
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(listOf("y"), vm.visible("a"))
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("y"), vm.state.value.boxes.getValue("a").items.map { it.id })
+    }
+
+    @Test fun profileChangeDropsRemovedBox() = scenario {
+        api.boxes = listOf(box("a", refresh = 0), box("b", refresh = 0))
+        val vm = started()
+        api.boxes = listOf(box("a", refresh = 0))
+        vm.refreshAll()
+        runCurrent()
+        assertFalse("b" in vm.state.value.boxes)
+        api.itemCalls.clear()
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertFalse("b" in api.itemCalls)
+    }
+
+    @Test fun refreshAllListsEveryDescribedBoxWhenStopped() = scenario {
+        api.boxes = listOf(box("a"), box("b"), box("c", describe = false))
+        val vm = vm()
+        vm.refreshAll()
+        runCurrent()
+        assertEquals(setOf("a", "b"), api.itemCalls.toSet())
+        assertEquals(3, vm.state.value.boxes.size)
+    }
+
+    @Test fun networkFailedDoneRestoresItem() = scenario {
+        oneBox()
+        api.actionResult = { ApiResult.Err(ApiFailure.Network(NetworkKind.CONNECT, "d")) }
+        val vm = started()
+        vm.requestDone("a", "x")
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(listOf("x", "y"), vm.visible("a"))
+        assertEquals(BoardMessage.DoneFailed("Item x", "d"), vm.state.value.message)
+    }
+
+    @Test fun undoAfterFlushHasNoEffect() = scenario {
+        oneBox()
+        val vm = started()
+        vm.requestDone("a", "x")
+        advanceTimeBy(5_000)
+        runCurrent()
+        val before = vm.state.value
+        vm.undoDone()
+        runCurrent()
+        assertEquals(before, vm.state.value)
+        assertEquals(1, api.actions.size)
+    }
+
+    @Test fun hiddenItemCannotBeDroppedOrReordered() = scenario {
+        api.boxes = listOf(box("a"), box("b"))
+        api.itemsByBox["a"] = listOf(item("x"))
+        val vm = started()
+        vm.requestDone("a", "x")
+        vm.drop("a", "x", "b")
+        vm.reorder("a", "x", 0)
+        runCurrent()
+        assertTrue(api.drops.isEmpty())
+        assertTrue(api.actions.isEmpty())
+    }
+
+    @Test fun messageShownClearsOnlyCurrentMessage() = scenario {
+        api.boxes = listOf(box("a"), box("b", accepts = false))
+        api.itemsByBox["a"] = listOf(item("x"))
+        val vm = started()
+        vm.drop("a", "x", "b")
+        val current = vm.state.value.message!!
+        vm.messageShown(BoardMessage.DropRejected("other"))
+        assertEquals(current, vm.state.value.message)
+        vm.messageShown(current)
+        assertNull(vm.state.value.message)
     }
 }
