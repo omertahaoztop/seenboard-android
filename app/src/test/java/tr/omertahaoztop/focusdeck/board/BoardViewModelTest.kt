@@ -382,7 +382,7 @@ class BoardViewModelTest {
         val vm = started()
         val gate = CompletableDeferred<Unit>()
         api.gateNext = gate
-        advanceTimeBy(5_000)
+        vm.refreshBox("a")
         runCurrent()
         vm.requestDone("a", "x")
         api.itemsByBox["a"] = listOf(item("y"))

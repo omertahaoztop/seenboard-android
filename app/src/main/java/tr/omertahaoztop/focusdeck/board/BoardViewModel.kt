@@ -265,8 +265,6 @@ class BoardViewModel(
                     )
                 }
                 pollJobs.keys.filter { it !in ids }.forEach { pollJobs.remove(it)?.cancel() }
-                issued.keys.retainAll(ids)
-                applied.keys.retainAll(ids)
                 if (!polling) return emptySet()
                 val started = mutableSetOf<String>()
                 for (box in view.boxes) {
