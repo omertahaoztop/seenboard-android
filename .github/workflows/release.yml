@@ -50,7 +50,8 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           apk=app/build/outputs/apk/release/app-release.apk
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"
+          build_tools=$(sed -n 's/^ *buildToolsVersion = "\(.*\)"$/\1/p' app/build.gradle.kts)
+          "$ANDROID_HOME/build-tools/$build_tools/apksigner" verify "$apk"
           mkdir dist
           cp "$apk" "dist/focusdeck-$version.apk"
           cd dist
