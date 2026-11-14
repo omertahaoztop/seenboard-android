@@ -1,5 +1,6 @@
 package tr.omertahaoztop.focusdeck.ui.setup
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,7 @@ const val TOKEN_TAG = "setup-token"
 fun SetupScreen(
     savedUrl: String,
     viewModel: SetupViewModel,
+    onCancel: (() -> Unit)? = null,
     onResult: (Screen) -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
@@ -50,6 +52,7 @@ fun SetupScreen(
         onConnect = { url, token ->
             scope.launch { viewModel.connect(url, token)?.let(onResult) }
         },
+        onCancel = onCancel,
     )
 }
 
@@ -59,7 +62,9 @@ fun SetupForm(
     busy: Boolean,
     @StringRes error: Int?,
     onConnect: (url: String, token: String) -> Unit,
+    onCancel: (() -> Unit)? = null,
 ) {
+    BackHandler(enabled = onCancel != null) { onCancel?.invoke() }
     var url by rememberSaveable { mutableStateOf(initialUrl) }
     var token by remember { mutableStateOf("") }
     Column(
@@ -89,6 +94,11 @@ fun SetupForm(
         }
         Button(onClick = { onConnect(url, token) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(if (busy) R.string.setup_connecting else R.string.setup_connect))
+        }
+        if (onCancel != null) {
+            TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.action_cancel))
+            }
         }
     }
 }

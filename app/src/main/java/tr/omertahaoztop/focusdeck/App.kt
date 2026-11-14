@@ -58,6 +58,9 @@ class AppGraph(context: Context) {
         return api to conn.profile
     }
 
+    /** Not cached: setup tries connections that may never be saved. */
+    fun apiFor(url: HttpUrl, token: String): FocusdeckApi = HttpFocusdeckApi(url, token, client)
+
     val captureSender = CaptureSender(
         captureQueue,
         onSent = { enqueueReminderSync(appContext, periodic = false) },

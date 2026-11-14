@@ -19,23 +19,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import tr.omertahaoztop.focusdeck.reminders.EXTRA_BOX
 import tr.omertahaoztop.focusdeck.reminders.EXTRA_ITEM
 import tr.omertahaoztop.focusdeck.ui.BoardHost
 import tr.omertahaoztop.focusdeck.ui.Screen
+import tr.omertahaoztop.focusdeck.ui.ScreenSaver
 import tr.omertahaoztop.focusdeck.ui.settings.SettingsScreen
 import tr.omertahaoztop.focusdeck.ui.setup.ProfilePickScreen
 import tr.omertahaoztop.focusdeck.ui.setup.SetupScreen
 import tr.omertahaoztop.focusdeck.ui.setup.SetupViewModel
-import okhttp3.HttpUrl
-import tr.omertahaoztop.focusdeck.api.HttpFocusdeckApi
 
 class MainActivity : ComponentActivity() {
     private var openItem by mutableStateOf<Pair<String, String>?>(null)
@@ -70,23 +69,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val ScreenSaver = Saver<Screen?, String>(
-    save = {
-        when (it) {
-            Screen.Board -> "board"
-            Screen.Settings -> "settings"
-            Screen.Setup, is Screen.ProfilePick, null -> ""
-        }
-    },
-    restore = {
-        when (it) {
-            "board" -> Screen.Board
-            "settings" -> Screen.Settings
-            else -> null
-        }
-    },
-)
-
 @Composable
 private fun FocusdeckRoot(graph: AppGraph, openItem: Pair<String, String>?, onOpenItemHandled: () -> Unit) {
     val context = LocalContext.current
@@ -112,13 +94,14 @@ private fun FocusdeckRoot(graph: AppGraph, openItem: Pair<String, String>?, onOp
         if (!granted) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    val setupModel = remember {
+    val setupModel = viewModel {
+        val appContext = context.applicationContext
         SetupViewModel(
             allowLocalHttp = BuildConfig.DEBUG,
-            apiFor = { url: HttpUrl, token: String -> HttpFocusdeckApi(url, token) },
+            apiFor = graph::apiFor,
             save = { url, token, profile ->
                 graph.settings.saveConnection(url, token, profile)
-                kickSync(context)
+                kickSync(appContext)
             },
         )
     }
@@ -133,18 +116,23 @@ private fun FocusdeckRoot(graph: AppGraph, openItem: Pair<String, String>?, onOp
     when (val s = screen) {
         null -> Unit
         Screen.Setup -> {
-            val savedUrl by produceState<String?>(null) {
-                value = graph.settings.savedUrl.first()?.toString().orEmpty()
+            val saved by produceState<Pair<String, Boolean>?>(null) {
+                value = graph.settings.savedUrl.first()?.toString().orEmpty() to
+                    (graph.settings.connection.first() != null)
             }
-            if (savedUrl != null) {
-                SetupScreen(savedUrl.orEmpty(), setupModel) { screen = it }
+            saved?.let { (url, connected) ->
+                SetupScreen(url, setupModel, onCancel = if (connected) ({ screen = Screen.Settings }) else null) {
+                    screen = it
+                }
             }
         }
-        is Screen.ProfilePick -> {
+        is Screen.ProfilePick -> if (setupModel.canPick) {
             val setupState by setupModel.state.collectAsState()
             ProfilePickScreen(s, setupState.error) { name ->
                 scope.launch { setupModel.pick(name)?.let { screen = it } }
             }
+        } else {
+            LaunchedEffect(Unit) { screen = Screen.Setup }
         }
         Screen.Board -> BoardHost(
             graph = graph,

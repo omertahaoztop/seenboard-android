@@ -3,6 +3,7 @@ package tr.omertahaoztop.focusdeck.ui.setup
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -133,5 +134,16 @@ class SetupViewModelTest {
         assertNull(v.pick("a"))
         assertEquals(R.string.setup_error_save, v.state.value.error)
         assertEquals(false, v.state.value.busy)
+    }
+
+    @Test
+    fun profileListNeedsTheTokenFromThisSession() = runTest {
+        profiles("a", "b")
+        val v = vm()
+        assertFalse(v.canPick)
+        v.connect("https://deck.example/", "tok")
+        assertTrue(v.canPick)
+        v.pick("a")
+        assertFalse(v.canPick)
     }
 }
