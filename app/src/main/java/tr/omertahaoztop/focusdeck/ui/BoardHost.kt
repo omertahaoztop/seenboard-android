@@ -4,13 +4,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import tr.omertahaoztop.focusdeck.AppGraph
 import tr.omertahaoztop.focusdeck.api.FocusdeckApi
 import tr.omertahaoztop.focusdeck.board.BoardViewModel
+import tr.omertahaoztop.focusdeck.capture.enqueueCaptureDrain
+import tr.omertahaoztop.focusdeck.ui.capture.CaptureHandle
 import tr.omertahaoztop.focusdeck.settings.UiPrefs
 import tr.omertahaoztop.focusdeck.ui.board.BoardActions
 import tr.omertahaoztop.focusdeck.ui.board.BoardScreen
@@ -33,6 +37,10 @@ fun BoardHost(
     }
     val ui by graph.settings.ui.collectAsState(UiPrefs(null, emptyMap(), false))
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val capture = remember(graph) {
+        CaptureHandle(graph.captureSender, graph.captureQueue) { enqueueCaptureDrain(context) }
+    }
 
     when (val c = connection) {
         Connection.Loading -> Unit
@@ -49,6 +57,7 @@ fun BoardHost(
                     onAuthLost = onAuthLost,
                 ),
                 openItem = openItem,
+                capture = capture,
             )
         }
     }

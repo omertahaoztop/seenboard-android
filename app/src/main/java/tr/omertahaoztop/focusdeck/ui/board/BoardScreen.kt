@@ -13,6 +13,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -23,10 +27,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -37,7 +47,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import java.time.ZonedDateTime
 import tr.omertahaoztop.focusdeck.R
+import kotlinx.coroutines.launch
+import tr.omertahaoztop.focusdeck.board.BoardMessage
 import tr.omertahaoztop.focusdeck.board.BoardState
+import tr.omertahaoztop.focusdeck.ui.actions.DragGhost
+import tr.omertahaoztop.focusdeck.ui.actions.DragState
+import tr.omertahaoztop.focusdeck.ui.actions.ItemActions
+import tr.omertahaoztop.focusdeck.ui.actions.MoveDialog
+import tr.omertahaoztop.focusdeck.ui.actions.canMoveFrom
+import tr.omertahaoztop.focusdeck.ui.capture.CaptureFab
+import tr.omertahaoztop.focusdeck.ui.capture.CaptureHandle
+import tr.omertahaoztop.focusdeck.ui.capture.CaptureSheet
+import tr.omertahaoztop.focusdeck.ui.capture.CaptureUiState
+import tr.omertahaoztop.focusdeck.ui.capture.FailedNotesDialog
+import tr.omertahaoztop.focusdeck.ui.capture.QueueLine
+import tr.omertahaoztop.focusdeck.ui.capture.rememberCaptureUiState
 import tr.omertahaoztop.focusdeck.board.BoardViewModel
 import tr.omertahaoztop.focusdeck.board.useGrid
 import tr.omertahaoztop.focusdeck.settings.UiPrefs
@@ -52,9 +76,18 @@ data class BoardActions(
 )
 
 @Composable
-fun BoardScreen(vm: BoardViewModel, ui: UiPrefs, actions: BoardActions, openItem: Pair<String, String>?) {
+fun BoardScreen(
+    vm: BoardViewModel,
+    ui: UiPrefs,
+    actions: BoardActions,
+    openItem: Pair<String, String>?,
+    capture: CaptureHandle? = null,
+) {
     val state by vm.state.collectAsStateWithLifecycle()
     val owner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val latest by rememberUpdatedState(state)
     LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.start() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.stop() }
     LaunchedEffect(vm) {
@@ -62,6 +95,52 @@ fun BoardScreen(vm: BoardViewModel, ui: UiPrefs, actions: BoardActions, openItem
             vm.authLost.collect { actions.onAuthLost() }
         }
     }
+
+    val pending = state.pendingDone
+    val doneText = pending?.let { stringResource(R.string.board_done, it.item.title) }
+    val undoLabel = stringResource(R.string.board_undo)
+    LaunchedEffect(pending) {
+        if (doneText == null) return@LaunchedEffect
+        val result = snackbar.showSnackbar(message = doneText, actionLabel = undoLabel, duration = SnackbarDuration.Indefinite)
+        if (result == SnackbarResult.ActionPerformed) vm.undoDone()
+    }
+
+    val message = state.message
+    val messageText = message?.let { messageText(it) }
+    val retryLabel = stringResource(R.string.board_retry)
+    LaunchedEffect(message) {
+        if (message == null) return@LaunchedEffect
+        if (messageText != null) {
+            val retry = (message as? BoardMessage.ActionFailed)?.retry
+            val result = snackbar.showSnackbar(
+                message = messageText,
+                actionLabel = retry?.let { retryLabel },
+                duration = if (retry != null) SnackbarDuration.Long else SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) retry?.invoke()
+        }
+        vm.messageShown(message)
+    }
+
+    class Sent(val title: String, val boxTitle: String)
+    var sent by remember { mutableStateOf<Sent?>(null) }
+    val sentText = sent?.let { stringResource(R.string.capture_sent, it.title, it.boxTitle) }
+    LaunchedEffect(sent) {
+        if (sentText != null) snackbar.showSnackbar(sentText)
+    }
+    val queuedText = stringResource(R.string.capture_queued)
+    val captureState = capture?.let { handle ->
+        rememberCaptureUiState(
+            handle,
+            onSent = { response ->
+                vm.refreshBox(response.boxId)
+                sent = Sent(response.item.title, latest.boxes[response.boxId]?.box?.title ?: response.boxId)
+            },
+            onQueued = { scope.launch { snackbar.showSnackbar(queuedText) } },
+            onAuthLost = actions.onAuthLost,
+        )
+    }
+
     BoardContent(
         state = state,
         ui = ui,
@@ -69,7 +148,20 @@ fun BoardScreen(vm: BoardViewModel, ui: UiPrefs, actions: BoardActions, openItem
         openItem = openItem,
         onRefresh = vm::refreshAll,
         onDone = vm::requestDone,
+        onDrop = vm::drop,
+        onReorder = vm::reorder,
+        snackbar = snackbar,
+        capture = captureState,
     )
+}
+
+@Composable
+private fun messageText(message: BoardMessage): String? = when (message) {
+    is BoardMessage.Done -> null
+    is BoardMessage.DoneFailed -> stringResource(R.string.board_done_failed, message.title, message.message)
+    is BoardMessage.DoneUncertain -> stringResource(R.string.board_done_uncertain)
+    is BoardMessage.DropRejected -> stringResource(R.string.board_drop_rejected, message.boxTitle)
+    is BoardMessage.ActionFailed -> message.message
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -82,6 +174,10 @@ internal fun BoardContent(
     onRefresh: () -> Unit,
     onDone: (String, String) -> Unit,
     modifier: Modifier = Modifier,
+    onDrop: (String, String, String) -> Unit = { _, _, _ -> },
+    onReorder: (String, String, Int) -> Unit = { _, _, _ -> },
+    snackbar: SnackbarHostState = remember { SnackbarHostState() },
+    capture: CaptureUiState? = null,
 ) {
     val sizeClass = currentWindowAdaptiveInfo().windowSizeClass
     val grid = useGrid(sizeClass.minWidthDp.toFloat(), sizeClass.minHeightDp.toFloat())
@@ -91,6 +187,19 @@ internal fun BoardContent(
     var detailItem by rememberSaveable { mutableStateOf<String?>(null) }
     var handledBox by rememberSaveable { mutableStateOf<String?>(null) }
     var handledItem by rememberSaveable { mutableStateOf<String?>(null) }
+    var moving by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val drag = remember { DragState() }
+    var rootOrigin by remember { mutableStateOf(Offset.Zero) }
+    val profileBoxes = state.profile?.boxes.orEmpty()
+    val itemActions = ItemActions(
+        drag = drag,
+        boxes = state.boxes,
+        profileBoxes = profileBoxes,
+        onDone = onDone,
+        onDrop = onDrop,
+        onReorder = onReorder,
+        onMove = { b, i -> moving = b to i },
+    )
 
     LaunchedEffect(openItem, state.boxes) {
         val target = openItem ?: return@LaunchedEffect
@@ -127,18 +236,23 @@ internal fun BoardContent(
                 boxTitle = box.title,
                 item = shown,
                 canDone = box.describe?.actions?.contains("done") == true,
-                canMove = false,
+                canMove = canMoveFrom(profileBoxes, box.id),
                 onDone = {
                     onDone(box.id, shown.id)
                     close()
                 },
-                onMove = {},
+                onMove = {
+                    moving = box.id to shown.id
+                    close()
+                },
             )
         }
     }
 
+    Box(modifier.onGloballyPositioned { rootOrigin = it.positionInRoot() }) {
     Scaffold(
-        modifier = modifier,
+        snackbarHost = { SnackbarHost(snackbar) },
+        floatingActionButton = { if (capture != null && !fullPage) CaptureFab(capture::open) },
         topBar = {
             if (!fullPage) {
                 TopAppBar(
@@ -168,11 +282,12 @@ internal fun BoardContent(
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
+            if (capture != null) QueueLine(capture.notes, onFailedClick = { capture.failedOpen = true })
             val profile = state.profile
             if (profile == null) {
                 Skeletons()
             } else if (grid) {
-                GridBoard(profile, state.boxes, now, { b, i -> detailBox = b; detailItem = i.id }, Modifier.weight(1f))
+                GridBoard(profile, state.boxes, now, { b, i -> detailBox = b; detailItem = i.id }, Modifier.weight(1f), itemActions)
             } else {
                 ListBoard(
                     profile, state.boxes, ui, now,
@@ -182,8 +297,34 @@ internal fun BoardContent(
                     onCollapse = actions.onCollapse,
                     onItem = { b, i -> detailBox = b; detailItem = i.id },
                     modifier = Modifier.weight(1f),
+                    itemActions = itemActions,
                 )
             }
+        }
+    }
+    DragGhost(drag, rootOrigin)
+    }
+
+    moving?.let { (fromBox, itemId) ->
+        MoveDialog(
+            boxes = profileBoxes,
+            fromBoxId = fromBox,
+            onPick = { to ->
+                moving = null
+                onDrop(fromBox, itemId, to)
+            },
+            onDismiss = { moving = null },
+        )
+    }
+    if (capture != null) {
+        if (capture.sheetOpen) CaptureSheet(capture)
+        if (capture.failedOpen) {
+            FailedNotesDialog(
+                notes = capture.notes,
+                onEdit = capture::edit,
+                onDelete = capture::delete,
+                onDismiss = { capture.failedOpen = false },
+            )
         }
     }
 

@@ -33,7 +33,14 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import java.time.ZonedDateTime
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import tr.omertahaoztop.focusdeck.ui.actions.ActionableRow
+import tr.omertahaoztop.focusdeck.ui.actions.DragState
+import tr.omertahaoztop.focusdeck.ui.actions.DropMarkers
+import tr.omertahaoztop.focusdeck.ui.actions.ItemActions
+import tr.omertahaoztop.focusdeck.ui.actions.dropFrame
+import tr.omertahaoztop.focusdeck.ui.actions.headerDropTarget
 import tr.omertahaoztop.focusdeck.R
 import tr.omertahaoztop.focusdeck.api.Item
 import tr.omertahaoztop.focusdeck.api.ProfileView
@@ -45,6 +52,8 @@ import tr.omertahaoztop.focusdeck.board.TITLE_SEPARATOR
 import tr.omertahaoztop.focusdeck.board.groupTabs
 import tr.omertahaoztop.focusdeck.board.listRows
 import tr.omertahaoztop.focusdeck.settings.UiPrefs
+
+private const val HOVER_OPEN_MILLIS = 600L
 
 private fun BoxState.visible(): List<Item> = items.filter { it.id !in hidden }
 
@@ -66,6 +75,7 @@ internal fun ListBoard(
     onCollapse: (String, Boolean) -> Unit,
     onItem: (String, Item) -> Unit,
     modifier: Modifier = Modifier,
+    itemActions: ItemActions? = null,
 ) {
     val tabs = remember(profile) { groupTabs(profile.boxes).sortedBy { it.group == null } }
     if (tabs.isEmpty()) return
@@ -105,7 +115,7 @@ internal fun ListBoard(
             }
         }
         HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), key = { tabs[it].group ?: "" }) { page ->
-            TabPage(tabs[page], boxes, ui, now, refreshing, onRefresh, onCollapse, onItem)
+            TabPage(tabs[page], boxes, ui, now, refreshing, onRefresh, onCollapse, onItem, itemActions)
         }
     }
 }
@@ -120,12 +130,21 @@ private fun TabPage(
     onRefresh: () -> Unit,
     onCollapse: (String, Boolean) -> Unit,
     onItem: (String, Item) -> Unit,
+    itemActions: ItemActions?,
 ) {
     val counts = tab.sections.associate { s ->
         val state = boxes[s.box.id]
         s.box.id to if (s.box.describe == null) 1 else state?.visibleCount() ?: 0
     }
     val rows = listRows(tab.sections, counts, ui.collapsed)
+    val hover = itemActions?.drag?.hoverBox
+    LaunchedEffect(hover) {
+        val target = rows.filterIsInstance<ListRow.Box>().firstOrNull { it.section.box.id == hover }
+        if (target != null && target.collapsed) {
+            delay(HOVER_OPEN_MILLIS)
+            onCollapse(target.section.box.id, false)
+        }
+    }
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState()) {
             for (row in rows) {
@@ -141,7 +160,7 @@ private fun TabPage(
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                         )
                     }
-                    is ListRow.Box -> section(row, boxes[row.section.box.id], now, onCollapse, onItem)
+                    is ListRow.Box -> section(row, boxes[row.section.box.id], now, onCollapse, onItem, itemActions)
                 }
             }
         }
@@ -154,23 +173,31 @@ private fun androidx.compose.foundation.lazy.LazyListScope.section(
     now: ZonedDateTime,
     onCollapse: (String, Boolean) -> Unit,
     onItem: (String, Item) -> Unit,
+    itemActions: ItemActions?,
 ) {
     val id = row.section.box.id
     item(key = "h:$id") {
-        SectionHeader(row.section, state, row.collapsed) { onCollapse(id, !row.collapsed) }
+        SectionHeader(row.section, state, row.collapsed, itemActions?.drag) { onCollapse(id, !row.collapsed) }
     }
     if (row.collapsed || state == null) return
     val faded = if (state.stale) Modifier.alpha(0.5f) else Modifier
     items(state.visible(), key = { "i:$id:${it.id}" }) { item ->
-        ItemRow(item, now, faded.clickable { onItem(id, item) })
+        if (itemActions == null) {
+            ItemRow(item, now, faded.clickable { onItem(id, item) })
+        } else {
+            ActionableRow(state, item, itemActions, onClick = { onItem(id, item) }, modifier = if (itemActions.drag.dimmed(state.box)) Modifier.alpha(0.4f) else Modifier) {
+                ItemRow(item, now, faded)
+            }
+        }
     }
     state.error?.let { error -> item(key = "e:$id") { ErrorLine(error) } }
 }
 
 @Composable
-private fun SectionHeader(section: Section, state: BoxState?, collapsed: Boolean, onToggle: () -> Unit) {
+private fun SectionHeader(section: Section, state: BoxState?, collapsed: Boolean, drag: DragState?, onToggle: () -> Unit) {
+    val dragModifier = if (drag == null) Modifier else Modifier.headerDropTarget(drag, section.box.id).dropFrame(drag, section.box)
     Row(
-        Modifier.fillMaxWidth().testTag("section-${section.box.id}").clickable(onClick = onToggle)
+        Modifier.fillMaxWidth().then(dragModifier).testTag("section-${section.box.id}").clickable(onClick = onToggle)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -178,6 +205,7 @@ private fun SectionHeader(section: Section, state: BoxState?, collapsed: Boolean
         Text(if (collapsed) "▸" else "▾", Modifier.clearAndSetSemantics {})
         Text(section.name, style = MaterialTheme.typography.titleMedium)
         Counts(state?.visibleCount() ?: 0, state?.overdueCount() ?: 0)
+        if (drag != null) DropMarkers(drag, section.box)
     }
 }
 
