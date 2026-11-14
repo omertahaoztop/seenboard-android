@@ -1,0 +1,137 @@
+package tr.omertahaoztop.focusdeck.ui.settings
+
+import android.content.Intent
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import tr.omertahaoztop.focusdeck.AppGraph
+import tr.omertahaoztop.focusdeck.BuildConfig
+import tr.omertahaoztop.focusdeck.R
+import tr.omertahaoztop.focusdeck.api.ApiResult
+import tr.omertahaoztop.focusdeck.kickSyncAfterSetup
+import tr.omertahaoztop.focusdeck.ui.errorText
+
+@Composable
+fun SettingsScreen(graph: AppGraph, onBack: () -> Unit, onChangeConnection: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var server by remember { mutableStateOf("") }
+    var profile by remember { mutableStateOf("") }
+    var profiles by remember { mutableStateOf<List<String>?>(null) }
+    var loadingProfiles by remember { mutableStateOf(false) }
+    var profileError by remember { mutableStateOf<Int?>(null) }
+    var notificationsOn by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        graph.settings.connection.first()?.let {
+            server = it.url.toString()
+            profile = it.profile
+        }
+    }
+    LifecycleResumeEffect(Unit) {
+        notificationsOn = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        onPauseOrDispose { }
+    }
+
+    Column(
+        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineMedium)
+
+        Text(stringResource(R.string.settings_server), style = MaterialTheme.typography.titleSmall)
+        Text(server)
+        OutlinedButton(onClick = onChangeConnection, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.settings_change_connection))
+        }
+        HorizontalDivider()
+
+        Text(stringResource(R.string.settings_profile), style = MaterialTheme.typography.titleSmall)
+        Text(profile)
+        val list = profiles
+        if (list == null) {
+            OutlinedButton(
+                enabled = !loadingProfiles,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    scope.launch {
+                        loadingProfiles = true
+                        profileError = null
+                        val (api, _) = graph.api() ?: run {
+                            loadingProfiles = false
+                            return@launch
+                        }
+                        when (val res = api.profiles()) {
+                            is ApiResult.Ok -> profiles = res.value.profiles
+                            is ApiResult.Err -> profileError = errorText(res.failure)
+                        }
+                        loadingProfiles = false
+                    }
+                },
+            ) {
+                Text(stringResource(if (loadingProfiles) R.string.settings_profile_loading else R.string.settings_change_profile))
+            }
+        } else {
+            list.forEach { name ->
+                TextButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        scope.launch {
+                            val conn = graph.settings.connection.first() ?: return@launch
+                            graph.settings.saveConnection(conn.url, conn.token, name)
+                            profile = name
+                            profiles = null
+                            kickSyncAfterSetup(context)
+                        }
+                    },
+                ) { Text(name) }
+            }
+        }
+        profileError?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+        HorizontalDivider()
+
+        Text(stringResource(R.string.settings_notifications), style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(if (notificationsOn) R.string.settings_notifications_on else R.string.settings_notifications_off))
+        OutlinedButton(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                context.startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+                )
+            },
+        ) { Text(stringResource(R.string.settings_notifications_open)) }
+        HorizontalDivider()
+
+        Text(stringResource(R.string.settings_version, BuildConfig.VERSION_NAME))
+        TextButton(onClick = onBack) { Text(stringResource(R.string.settings_back)) }
+    }
+}

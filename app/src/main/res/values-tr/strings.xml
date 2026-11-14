@@ -2,4 +2,36 @@
 <resources>
     <string name="app_name">focusdeck</string>
     <string name="reminders_channel_name">Hatırlatıcılar</string>
+    <string name="setup_title">focusdeck\'e bağlan</string>
+    <string name="setup_url_label">Sunucu adresi</string>
+    <string name="setup_token_label">Jeton</string>
+    <string name="setup_connect">Bağlan</string>
+    <string name="setup_connecting">Bağlanılıyor…</string>
+    <string name="setup_error_url">Bu geçerli bir adres değil.</string>
+    <string name="setup_error_http">Düz http\'ye izin verilmez. https adresi kullanın.</string>
+    <string name="setup_error_token">Bir jeton girin. Yalnızca görünür ASCII karakterler olabilir.</string>
+    <string name="setup_error_no_profiles">Sunucuda profil yok.</string>
+    <string name="profile_pick_title">Profil seçin</string>
+    <string name="profile_pick_default">%1$s (varsayılan)</string>
+    <string name="board_placeholder">Pano</string>
+    <string name="open_settings">Ayarlar</string>
+    <string name="settings_title">Ayarlar</string>
+    <string name="settings_back">Geri</string>
+    <string name="settings_server">Sunucu</string>
+    <string name="settings_change_connection">Adresi veya jetonu değiştir</string>
+    <string name="settings_profile">Profil</string>
+    <string name="settings_change_profile">Profili değiştir</string>
+    <string name="settings_profile_loading">Profiller yükleniyor…</string>
+    <string name="settings_notifications">Bildirimler</string>
+    <string name="settings_notifications_on">İzin verildi</string>
+    <string name="settings_notifications_off">Engellendi</string>
+    <string name="settings_notifications_open">Bildirim ayarları</string>
+    <string name="settings_version">Sürüm %1$s</string>
+    <string name="error_dns">Sunucu adı çözülemedi.</string>
+    <string name="error_connect">Sunucuya bağlanılamadı.</string>
+    <string name="error_tls">Güvenli bağlantı kurulamadı. Sertifikayı kontrol edin.</string>
+    <string name="error_timeout">Sunucu zamanında yanıt vermedi. İstek uygulanmış olabilir.</string>
+    <string name="error_unauthorized">Jeton reddedildi.</string>
+    <string name="error_forbidden">Bu ağdan erişim yok.</string>
+    <string name="error_generic">Sunucu bir hata döndürdü.</string>
 </resources>

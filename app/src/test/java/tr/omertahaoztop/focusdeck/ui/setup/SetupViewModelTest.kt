@@ -1,0 +1,116 @@
+package tr.omertahaoztop.focusdeck.ui.setup
+
+import kotlinx.coroutines.test.runTest
+import okhttp3.HttpUrl
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import tr.omertahaoztop.focusdeck.R
+import tr.omertahaoztop.focusdeck.api.ActionRequest
+import tr.omertahaoztop.focusdeck.api.ActionResponse
+import tr.omertahaoztop.focusdeck.api.ApiFailure
+import tr.omertahaoztop.focusdeck.api.ApiResult
+import tr.omertahaoztop.focusdeck.api.CaptureRequest
+import tr.omertahaoztop.focusdeck.api.CaptureResponse
+import tr.omertahaoztop.focusdeck.api.DropRequest
+import tr.omertahaoztop.focusdeck.api.DropResponse
+import tr.omertahaoztop.focusdeck.api.ErrorCode
+import tr.omertahaoztop.focusdeck.api.FocusdeckApi
+import tr.omertahaoztop.focusdeck.api.ItemsResponse
+import tr.omertahaoztop.focusdeck.api.ProfileView
+import tr.omertahaoztop.focusdeck.api.ProfilesResponse
+import tr.omertahaoztop.focusdeck.api.RemindersResponse
+import tr.omertahaoztop.focusdeck.ui.Screen
+import java.time.OffsetDateTime
+
+private class FakeApi(private val result: ApiResult<ProfilesResponse>) : FocusdeckApi {
+    var calls = 0
+    override suspend fun profiles(): ApiResult<ProfilesResponse> {
+        calls++
+        return result
+    }
+    override suspend fun profile(p: String): ApiResult<ProfileView> = error("unused")
+    override suspend fun items(p: String, box: String): ApiResult<ItemsResponse> = error("unused")
+    override suspend fun action(p: String, box: String, req: ActionRequest): ApiResult<ActionResponse> = error("unused")
+    override suspend fun drop(p: String, box: String, req: DropRequest, key: String): ApiResult<DropResponse> = error("unused")
+    override suspend fun capture(p: String, req: CaptureRequest, key: String): ApiResult<CaptureResponse> = error("unused")
+    override suspend fun reminders(p: String, since: OffsetDateTime): ApiResult<RemindersResponse> = error("unused")
+}
+
+class SetupViewModelTest {
+    private val saved = mutableListOf<Triple<String, String, String>>()
+    private var api = FakeApi(ApiResult.Ok(ProfilesResponse(listOf("a"))))
+    private var factoryCalls = 0
+
+    private fun vm() = SetupViewModel(
+        allowLocalHttp = false,
+        apiFor = { _: HttpUrl, _: String -> factoryCalls++; api },
+        save = { url, token, profile -> saved += Triple(url.toString(), token, profile) },
+    )
+
+    private fun profiles(vararg names: String, default: String? = null) {
+        api = FakeApi(ApiResult.Ok(ProfilesResponse(names.toList(), default)))
+    }
+
+    @Test
+    fun singleProfileGoesStraightToBoard() = runTest {
+        profiles("work")
+        assertEquals(Screen.Board, vm().connect("https://deck.example/", " tok "))
+        assertEquals(listOf(Triple("https://deck.example/", "tok", "work")), saved)
+    }
+
+    @Test
+    fun serverDefaultSkipsThePicker() = runTest {
+        profiles("a", "b", default = "b")
+        assertEquals(Screen.Board, vm().connect("https://deck.example/", "tok"))
+        assertEquals("b", saved.single().third)
+    }
+
+    @Test
+    fun twoProfilesWithoutDefaultAsksTheUser() = runTest {
+        profiles("a", "b")
+        val v = vm()
+        assertEquals(Screen.ProfilePick(listOf("a", "b"), null), v.connect("https://deck.example/", "tok"))
+        assertTrue(saved.isEmpty())
+        assertEquals(Screen.Board, v.pick("b"))
+        assertEquals(Triple("https://deck.example/", "tok", "b"), saved.single())
+    }
+
+    @Test
+    fun unauthorizedShowsMappedError() = runTest {
+        api = FakeApi(ApiResult.Err(ApiFailure.Server(401, ErrorCode.UNAUTHORIZED, "no")))
+        val v = vm()
+        assertNull(v.connect("https://deck.example/", "bad"))
+        assertEquals(R.string.error_unauthorized, v.state.value.error)
+        assertTrue(saved.isEmpty())
+        assertEquals(false, v.state.value.busy)
+    }
+
+    @Test
+    fun plainHttpIsRejectedWithoutARequest() = runTest {
+        val v = vm()
+        assertNull(v.connect("http://deck.example/", "tok"))
+        assertEquals(R.string.setup_error_http, v.state.value.error)
+        assertEquals(0, factoryCalls)
+        assertEquals(0, api.calls)
+    }
+
+    @Test
+    fun garbageUrlAndBlankTokenAreRejected() = runTest {
+        val v = vm()
+        assertNull(v.connect("not a url", "tok"))
+        assertEquals(R.string.setup_error_url, v.state.value.error)
+        assertNull(v.connect("https://deck.example/", "  "))
+        assertEquals(R.string.setup_error_token, v.state.value.error)
+        assertEquals(0, api.calls)
+    }
+
+    @Test
+    fun emptyProfileListIsAnError() = runTest {
+        profiles()
+        val v = vm()
+        assertNull(v.connect("https://deck.example/", "tok"))
+        assertEquals(R.string.setup_error_no_profiles, v.state.value.error)
+    }
+}
