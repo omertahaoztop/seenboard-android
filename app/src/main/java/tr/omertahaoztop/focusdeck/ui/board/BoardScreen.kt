@@ -1,6 +1,7 @@
 package tr.omertahaoztop.focusdeck.ui.board
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -89,9 +90,12 @@ fun BoardScreen(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val latest by rememberUpdatedState(state)
+    val activity = LocalActivity.current
+    // A configuration change rebuilds the screen around the same view model; the undo window stays open.
+    fun leave() = vm.stop(flush = activity?.isChangingConfigurations != true)
     LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.start() }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.stop() }
-    DisposableEffect(vm) { onDispose { vm.stop() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { leave() }
+    DisposableEffect(vm) { onDispose { leave() } }
     LaunchedEffect(vm) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             vm.authLost.collect { actions.onAuthLost() }

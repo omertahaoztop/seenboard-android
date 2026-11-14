@@ -140,6 +140,19 @@ class BoardViewModelTest {
         assertEquals(1, api.actions.size)
     }
 
+    @Test fun stopWithoutFlushKeepsTheUndoWindow() = scenario {
+        oneBox()
+        val vm = started()
+        vm.requestDone("a", "x")
+        vm.stop(flush = false)
+        runCurrent()
+        assertTrue(api.actions.isEmpty())
+        assertNotNull(vm.state.value.pendingDone)
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(1, api.actions.size)
+    }
+
     @Test fun clearingFlushesPendingDone() = scenario {
         oneBox()
         val store = ViewModelStore()

@@ -1,7 +1,7 @@
 package tr.omertahaoztop.focusdeck.ui.actions
 
 import android.os.Looper
-import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.hasText
 import java.time.OffsetDateTime
 import java.util.concurrent.TimeUnit
@@ -62,6 +62,6 @@ fun idleMain(seconds: Long) {
     shadowOf(Looper.getMainLooper()).idleFor(seconds, TimeUnit.SECONDS)
 }
 
-fun ComposeContentTestRule.waitForText(text: String) {
+fun ComposeTestRule.waitForText(text: String) {
     waitUntil(5_000) { onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
 }

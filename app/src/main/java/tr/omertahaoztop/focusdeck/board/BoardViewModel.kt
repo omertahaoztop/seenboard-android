@@ -108,11 +108,11 @@ class BoardViewModel(
         profileJob = viewModelScope.launch { loadProfile(b) }
     }
 
-    fun stop() {
+    fun stop(flush: Boolean = true) {
         polling = false
         cancelPolling()
         _state.update { s -> s.copy(loadingProfile = false, boxes = s.boxes.mapValues { it.value.copy(loading = false) }) }
-        flushPending()
+        if (flush) flushPending()
     }
 
     fun refreshAll() {
