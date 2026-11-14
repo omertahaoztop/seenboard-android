@@ -89,6 +89,7 @@ fun BoardScreen(
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val undoBar = remember { SnackbarHostState() }
     val latest by rememberUpdatedState(state)
     val activity = LocalActivity.current
     // A configuration change rebuilds the screen around the same view model; the undo window stays open.
@@ -107,7 +108,7 @@ fun BoardScreen(
     val undoLabel = stringResource(R.string.board_undo)
     LaunchedEffect(pending) {
         if (doneText == null) return@LaunchedEffect
-        val result = snackbar.showSnackbar(message = doneText, actionLabel = undoLabel, duration = SnackbarDuration.Indefinite)
+        val result = undoBar.showSnackbar(message = doneText, actionLabel = undoLabel, duration = SnackbarDuration.Indefinite)
         if (result == SnackbarResult.ActionPerformed) vm.undoDone()
     }
 
@@ -157,6 +158,7 @@ fun BoardScreen(
         onDrop = vm::drop,
         onReorder = vm::reorder,
         snackbar = snackbar,
+        undoBar = undoBar,
         capture = captureState,
     )
 }
@@ -183,6 +185,7 @@ internal fun BoardContent(
     onDrop: (String, String, String) -> Unit = { _, _, _ -> },
     onReorder: (String, String, Int) -> Unit = { _, _, _ -> },
     snackbar: SnackbarHostState = remember { SnackbarHostState() },
+    undoBar: SnackbarHostState = remember { SnackbarHostState() },
     capture: CaptureUiState? = null,
 ) {
     val sizeClass = currentWindowAdaptiveInfo().windowSizeClass
@@ -257,7 +260,12 @@ internal fun BoardContent(
 
     Box(modifier.onGloballyPositioned { rootOrigin = it.positionInRoot() }) {
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = {
+            Column {
+                SnackbarHost(snackbar)
+                SnackbarHost(undoBar)
+            }
+        },
         floatingActionButton = { if (capture != null && !fullPage) CaptureFab(capture::open) },
         topBar = {
             if (!fullPage) {

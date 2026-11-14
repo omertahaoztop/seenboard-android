@@ -12,6 +12,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -121,6 +122,18 @@ class DragDropTest {
         dragTo("A one", "C one")
         rule.waitForText("Mono · Charlie bırakma kabul etmiyor")
         assertTrue(api.drops.isEmpty())
+    }
+
+    @Test
+    fun undoBarShowsWhileAnotherMessageIsUp() {
+        val api = api()
+        show(api)
+        rule.waitForText("A one")
+        dragTo("A one", "C one")
+        rule.waitForText("Mono · Charlie bırakma kabul etmiyor")
+        rule.onNodeWithText("B one").performTouchInput { swipeLeft() }
+        rule.waitForText("Bitti: B one")
+        rule.onNodeWithText("Mono · Charlie bırakma kabul etmiyor").assertIsDisplayed()
     }
 
     @Test
