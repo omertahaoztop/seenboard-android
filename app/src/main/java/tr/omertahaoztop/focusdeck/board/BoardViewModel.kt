@@ -61,10 +61,13 @@ data class BoardState(
 )
 
 class BoardViewModel(
-    private val api: FocusdeckApi,
-    private val profile: String,
+    api: FocusdeckApi,
+    profile: String,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
+    private class Binding(val api: FocusdeckApi, val profile: String)
+
+    private var binding = Binding(api, profile)
     private val _state = MutableStateFlow(BoardState())
     val state: StateFlow<BoardState> = _state.asStateFlow()
 
@@ -79,12 +82,30 @@ class BoardViewModel(
     private val issued = mutableMapOf<String, Long>()
     private val applied = mutableMapOf<String, Long>()
 
+    /** Work still running for the previous connection finishes without touching the new board. */
+    fun bind(api: FocusdeckApi, profile: String) {
+        if (binding.api === api && binding.profile == profile) return
+        flushPending()
+        cancelPolling()
+        binding = Binding(api, profile)
+        issued.clear()
+        applied.clear()
+        authLostEmitted = false
+        _authLost.resetReplayCache()
+        _state.value = BoardState()
+        if (polling) {
+            val b = binding
+            profileJob = viewModelScope.launch { loadProfile(b) }
+        }
+    }
+
     fun start() {
         authLostEmitted = false
         _authLost.resetReplayCache()
         polling = true
         cancelPolling()
-        profileJob = viewModelScope.launch { loadProfile() }
+        val b = binding
+        profileJob = viewModelScope.launch { loadProfile(b) }
     }
 
     fun stop() {
@@ -95,16 +116,19 @@ class BoardViewModel(
     }
 
     fun refreshAll() {
+        val b = binding
         viewModelScope.launch {
-            val started = loadProfile()
+            val started = loadProfile(b)
+            if (b !== binding) return@launch
             _state.value.boxes.values
                 .filter { it.box.describe != null && it.box.id !in started }
-                .forEach { launch { refreshBoxNow(it.box.id) } }
+                .forEach { launch { refreshBoxNow(b, it.box.id) } }
         }
     }
 
     fun refreshBox(boxId: String) {
-        viewModelScope.launch { refreshBoxNow(boxId) }
+        val b = binding
+        viewModelScope.launch { refreshBoxNow(b, boxId) }
     }
 
     fun requestDone(boxId: String, itemId: String) {
@@ -133,14 +157,16 @@ class BoardViewModel(
 
     fun reorder(boxId: String, itemId: String, position: Int) {
         if (itemId in (_state.value.boxes[boxId]?.hidden ?: return)) return
+        val b = binding
         viewModelScope.launch {
             val req = ActionRequest(itemId, "reorder", buildJsonObject { put("position", position) })
-            val result = api.action(profile, boxId, req)
+            val result = b.api.action(b.profile, boxId, req)
+            if (b !== binding) return@launch
             noteAuth(result)
             if (result is ApiResult.Err) {
                 postMessage(BoardMessage.ActionFailed(result.failure.text(), null))
             }
-            refreshBoxNow(boxId)
+            refreshBoxNow(b, boxId)
         }
     }
 
@@ -156,7 +182,8 @@ class BoardViewModel(
         val item = from.items.firstOrNull { it.id == itemId } ?: return
         val request = DropRequest(item = item, from = Source(from.box.plugin, itemId))
         val key = UUID.randomUUID().toString()
-        viewModelScope.launch { sendDrop(fromBoxId, toBoxId, request, key) }
+        val b = binding
+        viewModelScope.launch { sendDrop(b, fromBoxId, toBoxId, request, key) }
     }
 
     fun messageShown(shown: BoardMessage) {
@@ -167,19 +194,20 @@ class BoardViewModel(
         flushPending()
     }
 
-    private suspend fun sendDrop(fromBoxId: String, toBoxId: String, request: DropRequest, key: String) {
-        val result = api.drop(profile, toBoxId, request, key)
+    private suspend fun sendDrop(b: Binding, fromBoxId: String, toBoxId: String, request: DropRequest, key: String) {
+        val result = b.api.drop(b.profile, toBoxId, request, key)
+        if (b !== binding) return
         noteAuth(result)
         when (result) {
             is ApiResult.Ok -> {
-                refreshBoxNow(fromBoxId)
-                refreshBoxNow(toBoxId)
+                refreshBoxNow(b, fromBoxId) ?: return
+                refreshBoxNow(b, toBoxId)
             }
             is ApiResult.Err -> {
                 val failure = result.failure
                 val retryable = failure !is ApiFailure.Server || failure.code == ErrorCode.IN_PROGRESS
                 val retry: (() -> Unit)? = if (retryable) {
-                    { viewModelScope.launch { sendDrop(fromBoxId, toBoxId, request, key) } }
+                    { viewModelScope.launch { sendDrop(b, fromBoxId, toBoxId, request, key) } }
                 } else {
                     null
                 }
@@ -193,25 +221,27 @@ class BoardViewModel(
         undoTimer?.cancel()
         undoTimer = null
         _state.update { it.copy(pendingDone = null) }
+        val b = binding
         // viewModelScope is already cancelled when onCleared calls this, so the send must not be its child
-        viewModelScope.launch(NonCancellable) { sendDone(pending) }
+        viewModelScope.launch(NonCancellable) { sendDone(b, pending) }
     }
 
-    private suspend fun sendDone(pending: PendingDone) {
-        val result = api.action(profile, pending.boxId, ActionRequest(pending.item.id, "done"))
+    private suspend fun sendDone(b: Binding, pending: PendingDone) {
+        val result = b.api.action(b.profile, pending.boxId, ActionRequest(pending.item.id, "done"))
+        if (b !== binding) return
         noteAuth(result)
         val title = pending.item.title
         val id = pending.item.id
         when (val verdict = doneVerdict(result)) {
-            DoneVerdict.Done -> finishDone(pending)
+            DoneVerdict.Done -> finishDone(b, pending)
             is DoneVerdict.Failed -> {
                 unhide(pending)
                 postMessage(BoardMessage.DoneFailed(title, verdict.message))
             }
             DoneVerdict.Uncertain -> {
-                val relist = refreshBoxNow(pending.boxId)
+                val relist = refreshBoxNow(b, pending.boxId) ?: return
                 when (resolveUncertain(relist, id)) {
-                    Afterwards.GONE -> finishDone(pending, relistOwnBox = false)
+                    Afterwards.GONE -> finishDone(b, pending, relistOwnBox = false)
                     Afterwards.STILL_THERE, Afterwards.UNKNOWN -> {
                         unhide(pending)
                         postMessage(BoardMessage.DoneUncertain(title))
@@ -221,7 +251,7 @@ class BoardViewModel(
         }
     }
 
-    private suspend fun finishDone(pending: PendingDone, relistOwnBox: Boolean = true) {
+    private suspend fun finishDone(b: Binding, pending: PendingDone, relistOwnBox: Boolean = true) {
         val plugin = _state.value.boxes[pending.boxId]?.box?.plugin
         _state.update { s ->
             s.copy(boxes = s.boxes.updated(pending.boxId) {
@@ -233,7 +263,7 @@ class BoardViewModel(
         _state.value.boxes.values
             .filter { it.box.plugin == plugin && it.box.describe != null }
             .filter { if (it.box.id == pending.boxId) relistOwnBox else polling }
-            .forEach { refreshBoxNow(it.box.id) }
+            .forEach { refreshBoxNow(b, it.box.id) ?: return }
     }
 
     private fun unhide(pending: PendingDone) {
@@ -241,9 +271,11 @@ class BoardViewModel(
     }
 
     /** Returns ids of boxes whose polling was newly started. */
-    private suspend fun loadProfile(): Set<String> {
+    private suspend fun loadProfile(b: Binding): Set<String> {
+        if (b !== binding) return emptySet()
         _state.update { it.copy(loadingProfile = true) }
-        val result = api.profile(profile)
+        val result = b.api.profile(b.profile)
+        if (b !== binding) return emptySet()
         noteAuth(result)
         when (result) {
             is ApiResult.Err -> {
@@ -275,7 +307,7 @@ class BoardViewModel(
                     if (pollJobs[box.id]?.isActive == true) continue
                     pollJobs[box.id] = viewModelScope.launch {
                         while (true) {
-                            refreshBoxNow(box.id)
+                            refreshBoxNow(b, box.id)
                             delay(currentRefresh(box.id).coerceIn(MIN_REFRESH_SECONDS, MAX_REFRESH_SECONDS) * 1000)
                         }
                     }
@@ -295,11 +327,14 @@ class BoardViewModel(
         pollJobs.clear()
     }
 
-    private suspend fun refreshBoxNow(boxId: String): ApiResult<ItemsResponse> {
+    /** Null when the connection changed before the list could be applied. */
+    private suspend fun refreshBoxNow(b: Binding, boxId: String): ApiResult<ItemsResponse>? {
+        if (b !== binding) return null
         _state.update { s -> s.copy(boxes = s.boxes.updated(boxId) { it.copy(loading = true) }) }
         val generation = (issued[boxId] ?: 0L) + 1
         issued[boxId] = generation
-        val result = api.items(profile, boxId)
+        val result = b.api.items(b.profile, boxId)
+        if (b !== binding) return null
         noteAuth(result)
         if (generation < (applied[boxId] ?: 0L)) return result
         applied[boxId] = generation

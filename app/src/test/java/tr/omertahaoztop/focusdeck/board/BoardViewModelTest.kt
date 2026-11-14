@@ -101,6 +101,11 @@ class BoardViewModelTest {
         api.itemsByBox["a"] = listOf(item("x"), item("y"))
     }
 
+    private fun otherApi(vararg ids: String) = FakeApi().apply {
+        boxes = ids.map { box(it, refresh = 5) }
+        ids.forEach { itemsByBox[it] = listOf(item("$it-new")) }
+    }
+
     @Test fun doneWaitsForUndoWindow() = scenario {
         oneBox()
         val vm = started()
@@ -462,5 +467,69 @@ class BoardViewModelTest {
         assertEquals(current, vm.state.value.message)
         vm.messageShown(current)
         assertNull(vm.state.value.message)
+    }
+
+    @Test fun rebindingUsesTheNewApiAndStopsPollingTheOld() = scenario {
+        api.boxes = listOf(box("a", refresh = 5))
+        api.itemsByBox["a"] = listOf(item("x"))
+        val vm = started()
+        val other = otherApi("a")
+        vm.bind(other, "work")
+        runCurrent()
+        assertEquals(listOf("a-new"), vm.visible("a"))
+        api.itemCalls.clear()
+        advanceTimeBy(30_000)
+        runCurrent()
+        assertTrue(api.itemCalls.isEmpty())
+        assertTrue(other.itemCalls.size > 1)
+    }
+
+    @Test fun rebindingSendsAPendingDoneThroughTheOldApi() = scenario {
+        oneBox()
+        val vm = started()
+        vm.requestDone("a", "x")
+        val other = otherApi("a")
+        vm.bind(other, "work")
+        runCurrent()
+        assertEquals(listOf("a" to ActionRequest("x", "done")), api.actions)
+        assertTrue(other.actions.isEmpty())
+        assertNull(vm.state.value.pendingDone)
+    }
+
+    @Test fun lateUnauthorizedFromTheOldApiIsIgnoredAfterRebind() = scenario {
+        oneBox()
+        val vm = started()
+        var lost = 0
+        backgroundScope.launch(dispatcher) { vm.authLost.collect { lost++ } }
+        api.itemsResult = { ApiResult.Err(ApiFailure.Server(401, ErrorCode.UNAUTHORIZED, "no")) }
+        val gate = CompletableDeferred<Unit>()
+        api.gateNext = gate
+        vm.refreshBox("a")
+        runCurrent()
+        vm.bind(otherApi("a"), "work")
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(0, lost)
+        assertEquals(listOf("a-new"), vm.visible("a"))
+    }
+
+    @Test fun bindingTheSameConnectionKeepsTheBoard() = scenario {
+        oneBox()
+        val vm = started()
+        val before = vm.state.value
+        api.itemCalls.clear()
+        vm.bind(api, "work")
+        runCurrent()
+        assertEquals(before, vm.state.value)
+        assertTrue(api.itemCalls.isEmpty())
+    }
+
+    @Test fun switchingProfileReloadsTheBoard() = scenario {
+        oneBox()
+        val vm = started()
+        vm.bind(api, "home")
+        runCurrent()
+        assertEquals("home", vm.state.value.profile?.name)
     }
 }

@@ -1,6 +1,7 @@
 package tr.omertahaoztop.focusdeck.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -46,7 +47,12 @@ fun BoardHost(
         Connection.Loading -> Unit
         Connection.Missing -> LaunchedEffect(Unit) { onAuthLost() }
         is Connection.Ready -> {
-            val vm = viewModel<BoardViewModel>(key = c.profile) { BoardViewModel(c.api, c.profile) }
+            val vm = viewModel<BoardViewModel> { BoardViewModel(c.api, c.profile) }
+            // Declared before BoardScreen so the new connection is bound before its ON_START starts polling.
+            DisposableEffect(vm, c) {
+                vm.bind(c.api, c.profile)
+                onDispose {}
+            }
             BoardScreen(
                 vm = vm,
                 ui = ui,

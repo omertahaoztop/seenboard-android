@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import tr.omertahaoztop.focusdeck.api.FocusdeckApi
 import tr.omertahaoztop.focusdeck.api.HttpFocusdeckApi
@@ -25,9 +26,21 @@ import java.time.Instant
 
 private val Context.settingsDataStore by preferencesDataStore(name = "settings")
 
+/** The board rebinds on a new api instance, so an unchanged connection must keep its instance. */
+internal class ApiCache(private val create: (HttpUrl, String) -> FocusdeckApi) {
+    private var last: Triple<HttpUrl, String, FocusdeckApi>? = null
+
+    @Synchronized
+    fun get(url: HttpUrl, token: String): FocusdeckApi {
+        last?.let { (u, t, api) -> if (u == url && t == token) return api }
+        return create(url, token).also { last = Triple(url, token, it) }
+    }
+}
+
 class AppGraph(context: Context) {
     private val appContext = context.applicationContext
     private val client: OkHttpClient = defaultClient()
+    private val apis = ApiCache { url, token -> HttpFocusdeckApi(url, token, client) }
 
     val settings = SettingsStore(appContext.settingsDataStore, KeystoreTokenCipher())
     val captureQueue = CaptureQueue(captureQueueStore(appContext))
@@ -37,7 +50,7 @@ class AppGraph(context: Context) {
     suspend fun api(): Pair<FocusdeckApi, String>? {
         val conn = settings.connection.first() ?: return null
         val api = try {
-            HttpFocusdeckApi(conn.url, conn.token, client)
+            apis.get(conn.url, conn.token)
         } catch (_: IllegalArgumentException) {
             return null
         }
